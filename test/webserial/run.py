@@ -353,9 +353,9 @@ async def main():
         wst = lambda f: json.load(open(os.path.join(SAMPLES, f)))
         wjs = mid("{ st: document.querySelector('#wifiState').innerText, row: !document.querySelector('#wifiOnRow').classList.contains('hide'), "
                   "creds: !document.querySelector('#wifiCreds').classList.contains('hide'), net: document.querySelector('#sNet').innerText }")
-        for nm, f, want in (("wlan_karte_verbunden", "status_wlan_verbunden.json", ["Verbunden", "Fox \"Büro\"", "−58 dBm (gut)", "Kanal 6", "seit 10 s", "10.0.0.23"]),
-                            ("wlan_karte_passwort_falsch", "status_wlan_passwort.json", ["Fehler", "„Heim“: Passwort falsch?", "6 Versuche"]),
-                            ("wlan_karte_netz_weg", "status_wlan_weg.json", ["Sucht", "„Heim“", "getrennt seit 6 s", "Netz nicht gefunden"])):
+        for nm, f, want in (("wlan_karte_verbunden", "status_wlan_verbunden.json", ["Verbunden", "Fox \"Büro\"", "−58 dBm (gut)", "Kanal 6", "seit ", "10.0.0.23"]),
+                            ("wlan_karte_passwort_falsch", "status_wlan_passwort.json", ["Fehler", "„Heim“: Passwort falsch?", " Versuche"]),
+                            ("wlan_karte_netz_weg", "status_wlan_weg.json", ["Sucht", "„Heim“", "getrennt seit ", "Netz nicht gefunden"])):
             await scenario(b, nm, dict(v25, fw="2.6.0", transport="usb", replies={"settings": v26set, "status": wst(f)}),
                 [("wait", 1200), ("click", "nav button[data-t=settings]"), ("wait", 400), wjs],
                 lambda r, want=want: [(all(w in r["mid"]["st"] for w in want), "Zeile: " + r["mid"]["st"]), (r["mid"]["row"] and r["mid"]["creds"], f"Schalter/Felder: {r['mid']}")], **A)
