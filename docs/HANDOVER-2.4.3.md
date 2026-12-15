@@ -68,6 +68,9 @@ blocks are lost (e.g. while flash is written). Losses are now counted (see below
 - Unit test `settings_test.cpp`: new `ble` value mapping.
 - Browser tests: `bluetooth_einschalten_warnt` (choices, default off, warning before switching on, sends `ble=2`),
   `bluetooth_automatisch_alt` (2.4.2 firmware still shows "automatisch"). All pass.
+- Simulator fix (pre-existing flake): a run could end after a command line was *read* but before it was *executed*, so
+  `einstellungen_wirken_ohne_neustart` failed now and then on GitHub (also on 2.4.1). A line now only counts as done once
+  the firmware polls for input again.
 - Not checked locally: compiling for the ESP32-S3 (no Arduino core here). CI on this branch compiles it.
 
 Files: `MicArray/{config.h, settings.*, MicArray.ino, link_ble.cpp, api.cpp, audio.*, web.cpp, link_usb.cpp, shared.h}`,

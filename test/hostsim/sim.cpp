@@ -235,21 +235,27 @@ void sim_out(int port, const char* s, size_t n) {
 }
 struct Cmd { uint32_t at; std::string text; };
 static std::vector<Cmd> cmds; static size_t cmdIdx = 0; static std::string inBuf; static std::mutex inMx;
+// Eine Zeile gilt erst als erledigt, wenn die Firmware danach wieder nach Eingaben fragt (available()): dann hat sie
+// die Zeile ausgeführt. Nur "alles gelesen" reichte nicht – auf einem langsamen Rechner (GitHub) endete der Lauf
+// manchmal, bevor ein gelesener Befehl ausgeführt war (z. B. "@set ble=0" ohne Neustart, seit 2.4.1 gelegentlich).
+static bool lineOpen = false;
 int sim_in(int port) {
   if (port != 0) return -1;
   std::lock_guard<std::mutex> l(inMx);
   while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
   if (inBuf.empty()) return -1;
   int c = (unsigned char)inBuf[0]; inBuf.erase(0, 1);
+  if (c == '\n') lineOpen = true;
   lastCmdReal = realMs();
   return c;
 }
 static bool cmdsDone() {
   std::lock_guard<std::mutex> l(inMx);
-  return cmdIdx == cmds.size() && inBuf.empty() && realMs() - lastCmdReal > 250;
+  return cmdIdx == cmds.size() && inBuf.empty() && !lineOpen && realMs() - lastCmdReal > 250;
 }
 int SimSerial::available() { if (port_ != 0) return 0; std::lock_guard<std::mutex> l(inMx);
   while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  if (lineOpen) { lineOpen = false; lastCmdReal = realMs(); }   // Zeile ausgeführt: ab jetzt zählen die 250 ms
   return (int)inBuf.size(); }
 int SimSerial::read() { return sim_in(port_); }
 bool sim_usb_host() { return sim_param("usbhost", 1) != 0; }
