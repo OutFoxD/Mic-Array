@@ -79,15 +79,16 @@ static bool startWs() {
 }
 
 // Erster Aufruf von WiFi.mode() startet den Funk – überwacht vom Startwächter
+static bool radioOn = false;                  // Funk läuft (wir haben ihn gestartet und nicht wieder ausgeschaltet)
 static bool radioMode(wifi_mode_t m) {
   static bool first = true;
-  if (!first) return WiFi.mode(m);
+  if (!first) { bool r = WiFi.mode(m); if (r) radioOn = m != WIFI_OFF; return r; }
   first = false;
   healthEnter(M_WIFI);
   bool ok = WiFi.mode(m);
   healthLeave(M_WIFI, ok ? ModState::Ok : ModState::Failed, ok ? "" : "Funk startet nicht");
   if (!ok) dlog("# WLAN startet nicht – das Gerät läuft ohne WLAN weiter\n");
-  else setupCode();                           // fehlt noch einer: jetzt erzeugen – mit laufendem Funk ist der Zufall echt
+  else { radioOn = m != WIFI_OFF; setupCode(); }                           // fehlt noch einer: jetzt erzeugen – mit laufendem Funk ist der Zufall echt
   return ok;
 }
 
@@ -102,7 +103,8 @@ static void onStaDisconnected(WiFiEvent_t, WiFiEventInfo_t info) {
   evCount = evCount + 1;
 }
 
-static bool hadLink = false;                // verbunden gewesen, die Trennung ist noch nicht gemeldet
+static bool hadLink = false;
+static char staSsid[33] = "", staPass[65] = "";   // damit wurde die Station gestartet                // verbunden gewesen, die Trennung ist noch nicht gemeldet
 
 static void readAp(WifiAp& a) {             // Daten des verbundenen WLANs vom Treiber (außerhalb der Sperre)
   snprintf(a.ssid, sizeof(a.ssid), "%s", WiFi.SSID().c_str());
@@ -168,15 +170,20 @@ static void netTask(void*) {
   while (runNet) {
     // ---- geänderte Einstellungen übernehmen ----
     uint8_t rc = takeReconf();
+    bool logged = false;                      // Verbindungsaufbau schon angekündigt
     if ((rc & (NET_WIFI | NET_SERVER)) && wsOn) { ws.disconnect(); wsOn = false; G.cloud = false; }
     if (rc & NET_WIFI) {                      // Fehlversuche und Grund galten den alten Zugangsdaten
       portENTER_CRITICAL(&G.wifiMux); G.wifi.tries = 0; G.wifi.reason = 0; portEXIT_CRITICAL(&G.wifiMux);
     }
-    if ((rc & NET_WIFI) && staOn) {
-      WiFi.disconnect(false);                 // mit den neuen Zugangsdaten neu verbinden (unten)
+    // Andere Zugangsdaten (dann unten neu verbinden), „Mit WLAN verbinden“ aus oder kein WLAN mehr eingetragen: trennen.
+    // Verglichen wird mit dem, womit die Station läuft – S ändert sich schon, bevor rc ankommt.
+    bool newCreds = strcmp(staSsid, S.wifiSsid) || strcmp(staPass, S.wifiPass);
+    if (staOn && (!wifiStationOn() || ((rc & NET_WIFI) && newCreds))) {
+      WiFi.disconnect(false);                 // false: die Zugangsdaten bleiben
       staOn = false; noteLink(false);
       hadLink = false;                        // die Trennung (ASSOC_LEAVE) haben wir selbst ausgelöst
-      dlog("# WLAN: neue Zugangsdaten – verbinde mit \"%s\"\n", S.wifiSsid);
+      if (wifiStationOn()) { dlog("# WLAN: neue Zugangsdaten – verbinde mit \"%s\"\n", S.wifiSsid); logged = true; }
+      else dlog("# WLAN: %s – getrennt\n", wifiConfigured() ? "„Mit WLAN verbinden“ aus (Zugangsdaten bleiben)" : "kein WLAN eingetragen");
     }
     if (rc & (NET_WIFI | NET_SERVER)) wsPending = true;     // Server neu verbinden, sobald das WLAN steht
     if ((rc & NET_TZ) && services) configTzTime(S.tz, "pool.ntp.org", "time.google.com");
@@ -194,13 +201,19 @@ static void netTask(void*) {
       dlog("# Einrichtungs-WLAN geschlossen\n");
     }
     // ---- Station ----
-    if (wifiConfigured() && !staOn) {
+    if (wifiStationOn() && !staOn) {
       if (!apOn && !radioMode(WIFI_STA)) continue;
       WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
                                               // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
       if (!evRegistered) { WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); evRegistered = true; }
-      WiFi.begin(S.wifiSsid, S.wifiPass);
+      snprintf(staSsid, sizeof(staSsid), "%s", S.wifiSsid); snprintf(staPass, sizeof(staPass), "%s", S.wifiPass);
+      WiFi.begin(staSsid, staPass);
       staOn = true; lastTry = millis();
+      if (!logged) dlog("# WLAN: verbinde mit \"%s\"\n", staSsid);
+    }
+    if (!apOn && !staOn && radioOn) {         // weder Station noch Einrichtungs-WLAN: Funk aus (spart Strom)
+      WiFi.mode(WIFI_OFF); radioOn = false;
+      dlog("# WLAN-Funk aus\n");
     }
     if (!webOn && (apOn || staOn)) { webBegin(); webOn = true; }
 

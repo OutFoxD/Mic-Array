@@ -734,6 +734,40 @@ def wlan_verbindungsinfo():
     n = len(json.dumps(b.replies["status"][0]["wifi"], ensure_ascii=False).encode())
     check(n < 420, f"status.wifi ist {n} Byte groß", b)
 
+# ---------------- WLAN: „Mit WLAN verbinden“ aus/an (2.6) ----------------
+@scenario
+def wlan_ausschalten():
+    # zur Laufzeit aus: getrennt, Zugangsdaten bleiben, Funk aus, keine Suche, und nach über 1 min (WIFI_FALLBACK_S)
+    # öffnet sich trotzdem kein Einrichtungs-WLAN („gespeichertes WLAN nicht erreichbar“ gilt nicht). Wieder an: verbindet.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/wpass": "geheim", "cfg/idle": "0"})
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=112000, speed=100,
+               cmds="8000:@status|9000:@set wifi_on=0|90000:@status|90500:@diag|91000:@settings|100000:@set wifi_on=1|110000:@status"
+                    "|111000:@set wifi_on=0")
+    s1, s2, s3 = b.replies["status"]
+    check(s1["wifi"]["on"] and s1["wifi"]["up"], f"vorher: {s1['wifi']}", b)
+    w = s2["wifi"]
+    check(not w["on"] and not w["up"] and not w["searching"] and w["saved"] == "Heim", f"aus: {w}", b)
+    check(not s2["setup"] and s2["ap_info"]["why"] == 0 and s2["ap_info"]["opens_s"] == -1, f"aus: Einrichtungs-WLAN {s2['ap_info']}", b)
+    st = b.replies["settings"][0]
+    check(st["wifi_on"] is False and st["wifi_pass_set"] and st["wifi_ssid"] == "Heim", f"Zugangsdaten weg? {st}", b)
+    dg = b.diag()
+    check(dg["led_blue"] == "schwach" and "Mit WLAN verbinden" in dg["sys"]["wifi"], f"Diagnose: {dg['led_blue']} {dg['sys']['wifi']}", b)
+    check(b.has("WLAN-Funk aus"), "Funk bleibt an, obwohl nichts ihn braucht", b)
+    check(s3["wifi"]["on"] and s3["wifi"]["up"], f"wieder an: {s3['wifi']}", b)
+    # genau 2 Suchen: beim Start und beim Wiedereinschalten – keine, solange aus, und keine doppelte (die Einstellung
+    # ändert sich, bevor der WLAN-Task das Signal bekommt)
+    check(b.out.count("[sim] WLAN-Suche") == 2, f"{b.out.count('[sim] WLAN-Suche')} Suchen statt 2", b)
+    # bleibt über den Neustart aus (zuletzt wieder ausgeschaltet): Funk startet gar nicht, kein Einrichtungs-WLAN
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=90000, speed=100, cmds="80000:@status|80500:@diag")
+    s = b.replies["status"][0]
+    check(not s["wifi"]["on"] and not s["setup"] and not b.has("[sim] WLAN-Suche"), f"nach dem Aufwachen: {s['wifi']} setup={s['setup']}", b)
+    check(b.mod("wifi")["note"] == "„Mit WLAN verbinden“ aus", "Diagnose: " + str(b.mod("wifi")), b)
+    # nach dem Einschalten (Strom): das Einrichtungs-WLAN öffnet wie immer 5 min, die Station bleibt aus
+    b = d.boot("net:Heim", reset="poweron", run_ms=20000, speed=100, cmds="15000:@status")
+    s = b.replies["status"][0]
+    check(s["setup"] and s["ap_info"]["why"] == 3 and not s["wifi"]["on"] and not b.has("[sim] WLAN-Suche"),
+          f"nach dem Einschalten: setup={s['setup']} {s['ap_info']} {s['wifi']}", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:

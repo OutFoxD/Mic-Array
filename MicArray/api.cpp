@@ -75,7 +75,7 @@ size_t apiStatus(char* out, size_t len) {
     "\"cal\":{\"ok\":%s,\"on\":%s,\"waiting\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
     "\"mics\":{\"good\":%d,\"alive\":%d,\"of\":%d},"
     "\"cloud\":%s,\"ws_enable\":%s,\"ws_url\":%s,"
-    "\"wifi\":{\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\","
+    "\"wifi\":{\"on\":%s,\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\","
     "\"channel\":%u,\"bssid\":\"%s\",\"gw\":\"%s\",\"since_s\":%ld,\"tries\":%u,\"reason\":%u,\"reason_text\":%s,\"down_s\":%ld},"
     "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
     "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu},"
@@ -88,7 +88,7 @@ size_t apiStatus(char* out, size_t len) {
     src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3], G.calTilt, G.noiseDbfs,
     micsGood, micsAlive, NUM_CH,
     tf(G.cloud), tf(S.wsEnable), url,
-    tf(wl.up), ssid, saved, tf(!wl.up && G.wifiSearching), (int)wl.ap.rssi, wl.ap.ip, hostName(),
+    tf(S.wifiOn), tf(wl.up), ssid, saved, tf(!wl.up && G.wifiSearching), (int)wl.ap.rssi, wl.ap.ip, hostName(),
     (unsigned)wl.ap.channel, wl.ap.bssid, wl.ap.gw, wl.up ? secsSince(wl.upMs) : -1L, (unsigned)wl.tries, (unsigned)wl.reason, rj,
     wl.wasDown ? secsSince(wl.downMs) : -1L,
     tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
@@ -127,7 +127,7 @@ size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, s
   // Alles wirkt sofort, ohne Neustart (nur Bluetooth an/aus braucht einen): WLAN, Server und Zeitzone
   // übernimmt der WLAN-Task, die LEDs und das Schlafen lesen S laufend.
   uint8_t net = 0;
-  if (strcmp(backup.wifiSsid, S.wifiSsid) || strcmp(backup.wifiPass, S.wifiPass)) net |= NET_WIFI;
+  if (strcmp(backup.wifiSsid, S.wifiSsid) || strcmp(backup.wifiPass, S.wifiPass) || backup.wifiOn != S.wifiOn) net |= NET_WIFI;
   if (backup.wsEnable != S.wsEnable || strcmp(backup.wsUrl, S.wsUrl) || strcmp(backup.wsToken, S.wsToken)) net |= NET_SERVER;
   if (strcmp(backup.tz, S.tz)) net |= NET_TZ;
   settingsSave();
@@ -274,6 +274,8 @@ static bool micDelivers(const char* st) {
 static const char* wifiText(char* b, size_t n) {
   const char* ap = G.apUp ? (G.apClients ? " · Einrichtungs-WLAN offen, jemand drin" : " · Einrichtungs-WLAN offen") : "";
   if (G.wifiUp) snprintf(b, n, "verbunden mit „%s“%s", S.wifiSsid, ap);
+  else if (wifiConfigured() && !S.wifiOn && (healthOk(M_WIFI) || healthState(M_WIFI) == ModState::Off))
+    snprintf(b, n, "„Mit WLAN verbinden“ aus%s", ap);   // Funk vielleicht nie gestartet: kein Fehler
   else if (!healthOk(M_WIFI)) snprintf(b, n, "%s", healthStateName(healthState(M_WIFI)));
   else if (G.wifiSearching) snprintf(b, n, "sucht „%s“%s", S.wifiSsid, ap);
   else snprintf(b, n, "%s", !G.apUp ? "aus" : G.apClients ? "Einrichtungs-WLAN offen, jemand drin" : "Einrichtungs-WLAN offen");

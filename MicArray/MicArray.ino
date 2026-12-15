@@ -289,7 +289,8 @@ static void setupApLoop(uint32_t now) {
   }
   bool cfg = wifiConfigured();
   if (G.wifiUp) autoSuppressed = false;
-  if (G.wifiUp || !cfg || healthState(M_WIFI) != ModState::Ok) wifiDownSince = 0;
+  // „Mit WLAN verbinden“ aus: kein „gespeichertes WLAN nicht erreichbar“ – es wird ja gar nicht gesucht
+  if (G.wifiUp || !wifiStationOn() || healthState(M_WIFI) != ModState::Ok) wifiDownSince = 0;
   else if (!wifiDownSince) wifiDownSince = now ? now : 1;      // 0 heißt "verbunden"
   bool autoBoot = bootApUntil && (int32_t)(bootApUntil - now) > 0;
   bool autoDown = wifiDownSince && now - wifiDownSince > WIFI_FALLBACK_S * 1000UL;
@@ -462,7 +463,7 @@ void setup() {
                    "in den Einstellungen aus (braucht fast den ganzen Arbeitsspeicher)");
   feedLoopWDT();
   if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
-    healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");
+    healthSet(M_WIFI, ModState::Off, wifiConfigured() && !S.wifiOn ? "„Mit WLAN verbinden“ aus" : "startet im Hintergrund");
     wsLinkBegin();
   }
 
