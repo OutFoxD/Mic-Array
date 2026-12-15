@@ -317,6 +317,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 // ---------------- Verbindung: HTTP (vom Gerät) oder USB (Web Serial) ----------------
 async function http(path, opts) {
+  // Ändernde Anfragen (POST) tragen X-MicArray: daran erkennt das Gerät, dass sie von seiner eigenen Seite kommen
+  // und nicht von einer fremden Webseite im selben Browser (Schutz vor CSRF, ab Firmware 2.4.4).
+  if (opts && opts.method === 'POST') opts = { ...opts, headers: { ...(opts.headers || {}), 'X-MicArray': '1' } };
   const r = await fetch(path, opts);
   let j; try { j = await r.json(); } catch (e) { j = { ok: false, error: 'HTTP ' + r.status }; }
   if (!r.ok && j.ok === undefined) j.ok = false;
@@ -904,7 +907,7 @@ function upload() {
   x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
     toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok); if (r.ok) setTimeout(() => location.reload(), 12000); };
   x.onerror = () => toast('Upload abgebrochen', true);
-  x.open('POST', 'update'); x.send(fd);
+  x.open('POST', 'update'); x.setRequestHeader('X-MicArray', '1'); x.send(fd);   // Kopf: Schutz vor fremden Seiten
 }
 
 function safeRender(g) {
@@ -920,12 +923,14 @@ function safeRender(g) {
 function label() {
   if (INFO.safe) safeRender({ safe: true });
   $('#lbName').textContent = INFO.name || INFO.device || 'MicArray';
-  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || '';
+  // Ab 2.4.4 ist der Code zufällig und entsteht beim ersten Start des WLANs – bis dahin kein Etikett (ein QR-Code ohne
+  // Passwort würde ein offenes WLAN versprechen)
+  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || 'entsteht beim ersten WLAN-Start';
   $('#fwV').textContent = INFO.fw || '';
-  if (window.qrcode && INFO.ap_ssid) {
+  if (window.qrcode && INFO.ap_ssid && INFO.setup_code) {
     const q = qrcode(0, 'M'); q.addData(`WIFI:T:WPA;S:${INFO.ap_ssid};P:${INFO.setup_code};;`); q.make();
     $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  }
+  } else $('#qr').innerHTML = '';
 }
 
 // ---------------- Diagnose ----------------

@@ -81,7 +81,7 @@ helper `svgkit.py`.
 
 ### Build
 
-- Arduino-ESP32 **3.3.13**, libraries *Adafruit NeoPixel* and *WebSockets* (Markus Sattler)
+- Arduino-ESP32 **3.3.13**, libraries *Adafruit NeoPixel* **1.16.0** and *WebSockets* (Markus Sattler) **2.7.2**
 - Board options: `USBMode=hwcdc, CDCOnBoot=cdc, UploadMode=default, PSRAM=opi, FlashSize=16M, PartitionScheme=app3M_fat9M_16MB`
 - `python3 tools/build_ui.py` must run first: it embeds the web UI into `MicArray/web_ui.h`
 - CLI: `arduino-cli compile --fqbn esp32:esp32:esp32s3:<options above> --export-binaries MicArray`
@@ -174,9 +174,12 @@ Channel n = Mic n at 45° + (n−1)·90°, 50 mm from the centre; the arrow on t
   `BOOTLOADER`, `GUARD_CLEAR`, `LEDTEST`, `DIAG` (self-test as text), `STATUS`, `CODE`, `HILFE`/`HELP`
 - All other lines are log output starting with `#`
 
-**HTTP** (device web interface, Basic auth `admin` / admin password or setup code): `GET /` (UI),
-`GET /api/status|info|settings|diag[?full=1]|scan|files`, `POST /api/settings` (form-encoded),
-`POST /api/cmd`, `GET /dl?f=…`, `POST /api/del`, `POST /update` (firmware upload).
+**HTTP** (device web interface, Basic auth `admin` / admin password or setup code; no password via the setup Wi-Fi):
+`GET /` (UI), `GET /api/status|info|settings|diag[?full=1]|scan|files`, `POST /api/settings` (form-encoded),
+`POST /api/cmd`, `GET /dl?f=…`, `POST /api/del`, `POST /update` (firmware upload). Since 2.4.4 every `POST` needs the
+header **`X-MicArray: 1`** (any value), otherwise 403: browsers send the cached password with requests that other
+websites trigger (CSRF), and a cross-site form can't set this header while a cross-site `fetch` would need a CORS
+preflight the device never grants. The device's own page sets it.
 
 **Commands** (`cmd`): `rec_on`, `rec_off`, `recal`, `forget_cal`, `identify`, `ledtest`, `sleep`,
 `restart`, `setup_on`, `setup_off`, `bootloader`, `guard_clear`, `factory`.
@@ -206,6 +209,12 @@ of copying it into a `String`. The diagnostics show free RAM, the largest free b
 boot and lost DMA blocks per bus, so stacks and DMA depth can be tuned from real measurements.
 
 ### Setup Wi-Fi ("Einrichtungs-WLAN")
+
+**Setup code** (password of the setup Wi-Fi and default admin password): 8 random digits, created once the first time the
+radio starts (then `esp_random()` is truly random), stored in its own NVS namespace `ident` so a factory reset keeps it.
+Until 2.4.3 it was derived from the MAC address – which the hotspot broadcasts as its BSSID, while the formula is public
+here – so anyone nearby could compute it. Updating to 2.4.4 therefore changes the code once: read it with `CODE` over USB,
+in the web tool or on the console, and reprint the label.
 
 Open when no Wi-Fi is saved; for 5 min after power-on (not after waking from sleep); when the saved Wi-Fi has been
 unreachable for 1 min; or by hand (web, `SETUP`, upside down 3 s, touch pad / BOOT held 3 s). Opened by hand it closes
@@ -265,9 +274,13 @@ python empfaenger.py ble [--name MicArray]                              # Blueto
 python einstellungen.py                                                 # web tool on http://localhost:8088
 ```
 
-Every recording becomes its own 4-channel 16-bit WAV file. The WebSocket receiver handles several devices at
-once, drops the duplicate audio that a reconnect re-sends, fills real gaps with silence (by frame index), and
-closes orphaned recordings after 5 min.
+Every recording becomes its own 4-channel 16-bit WAV file plus `<name>.json` next to it: device, name, firmware, mic
+angles and radius, boot/session IDs, `file_start_frame` (device frame of the first sample), start/end time, every
+calibration the device reported with `applied_from_sample_in_file` (before that sample mics 2/4 are not yet time-aligned
+to mics 1/3), and every gap. The WebSocket receiver handles several devices at once, accepts audio only after a `hello`
+(with `--token`, only with the right token), drops the duplicate audio that a reconnect re-sends, fills gaps up to 10 min
+with silence (longer ones are only listed, so the timeline stays right up to there), never overwrites a file and closes
+orphaned recordings after 5 min. `--host` limits the address it listens on.
 
 ## Tests (`test/`)
 
@@ -275,6 +288,8 @@ closes orphaned recordings after 5 min.
 python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
 ```
 
+- **Receiver** (`receiver_test.py`): hello/token gate, WAV + JSON, gap filling, calibration offsets, no overwriting; with
+  `websockets` installed (CI) also over a real WebSocket connection
 - **Unit tests**: `diag_test.cpp` (diagnostic evaluation and hints), `settings_test.cpp`,
   `calib_test.cpp` (300 synthetic claps from `gen_claps.py`; fails if more than 1 % calibrate wrongly or
   fewer than 90 % succeed)
@@ -282,13 +297,15 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
   memory, touch, the BOOT pin, the temperature sensor and Wi-Fi (networks that come and go, a phone on the setup
   Wi-Fi, a "driver" that keeps searching like the real one). The **whole firmware** runs on the PC under AddressSanitizer
-  and UBSan, 50–400× faster than real time. `run.py` runs 37 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  and UBSan, 50–400× faster than real time. `run.py` runs 39 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
   battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), setup Wi-Fi rules
   and the blue LED, no Wi-Fi search while a phone is on the setup Wi-Fi, touch (tap, hold, wet lid, wake, false wakes,
   touch as the only wake source), BOOT button (incl. stuck), temperature, Bluetooth off by default and old settings migrated,
 low-memory hints, the per-task stack list, lost DMA blocks when the audio task stalls (the I²S model uses the configured
-DMA depth), and valid JSON from every interface in every state. Firmware 2.2 fails it with
+DMA depth), the random setup code (stable across reboots and factory reset, none without radio), HTTP requests against
+the real route handlers (auth, setup-Wi-Fi bypass, the `X-MicArray` CSRF check, firmware upload), and valid JSON from
+every interface in every state. Firmware 2.2 fails it with
   the same Bluetooth crash that caused a reboot loop on the real device.
 - **Browser tests** (`test/webserial/`): Playwright drives Chrome against a simulated device
   (`fake_port.js`, as a Web Serial port or a WebUSB device) and a stand-in for ESP Web Tools
@@ -311,6 +328,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.4.4 | Security: random setup code instead of one computable from the MAC (changes once on update – reprint the label); every `POST` needs the `X-MicArray` header (CSRF). Receiver: audio only after `hello`/token, JSON next to each WAV (device, geometry, calibration with start sample, gaps), gaps up to 10 min filled, no overwriting, `--host`. CI: library versions pinned, generated UI files checked |
 | 2.4.3 | Bluetooth **off by default** ("automatic" removed: with Bluetooth on, 0 kB RAM were left and phones couldn't join the setup Wi-Fi); about 38 kB more free internal RAM, estimated from the buffer sizes (response buffers, command lines and audio work buffers in PSRAM, I²S DMA 8 → 6 blocks, JSON sent without a `String` copy); diagnostics show largest free block, free stack per task, lost DMA blocks and a low-memory hint |
 | 2.4.2 | Web tool: device menu (switch between several boards, add, disconnect); names remembered per USB ID; auto-connect prefers the last used board |
 | 2.4.1 | Bluetooth automatic (only without saved Wi-Fi) – frees RAM; web tool keeps asking a booting device, console reachable without answers, "ESP neu starten" over the control lines, recognises flash mode / crash loops, leaves the COM socket's control lines alone |

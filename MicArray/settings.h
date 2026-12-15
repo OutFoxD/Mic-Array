@@ -39,7 +39,13 @@ void        settingsMarkTouchSeen();         // merkt sich nur diesen einen Wert
 // Gibt false zurück, wenn Schlüssel unbekannt oder Wert ungültig.
 bool        settingsSet(const char* key, const char* value, bool* restart);
 size_t      settingsJson(char* out, size_t len);   // ohne Passwörter
-const char* setupCode();                     // 8 Ziffern, aus der MAC abgeleitet (WLAN- und Admin-Passwort ab Werk)
+// Einrichtungscode: 8 Ziffern = Passwort des Einrichtungs-WLANs und Admin-Passwort ab Werk. Bis 2.4.3 wurde er aus der
+// MAC berechnet – die sendet das Einrichtungs-WLAN aber offen (BSSID), und die Rechnung steht im öffentlichen Code: jeder
+// in Funkreichweite hätte ihn ausrechnen können. Ab 2.4.4 ist er zufällig, wird einmal erzeugt (beim ersten Start des
+// Funks: dann liefert esp_random() echten Zufall) und bleibt im Flash, auch bei Werkseinstellungen (Bereich "ident").
+void        identBegin(bool load);           // beim Start; load: gespeicherten Code lesen (nicht, wenn der Speicher gesperrt ist)
+const char* setupCode();                     // erzeugt ihn beim ersten Aufruf – nur mit laufendem Funk aufrufen
+const char* setupCodeShown();                // nur anzeigen: "" solange noch keiner erzeugt wurde
 const char* adminPassword();                 // S.adminPass oder setupCode()
 bool        wifiConfigured();
 // Soll Bluetooth laufen? Nur, wenn es in den Einstellungen an ist. BLE braucht fast den ganzen internen Arbeitsspeicher

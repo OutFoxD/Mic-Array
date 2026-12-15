@@ -334,8 +334,8 @@ void setup() {
   logGuard();
 
   if (healthMayStart(M_NVS)) {
-    healthEnter(M_NVS); settingsLoad(); healthLeave(M_NVS, ModState::Ok);
-  } else settingsDefaults();
+    healthEnter(M_NVS); settingsLoad(); identBegin(true); healthLeave(M_NVS, ModState::Ok);
+  } else { settingsDefaults(); identBegin(false); }
   feedLoopWDT();
 
   // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung
@@ -444,7 +444,8 @@ void setup() {
     dlog("# Schlafen aus: %s\n", S.bench ? "Prüfplatz" : healthSafeMode() ? "Sicherheitsmodus" :
          "ohne BMI160 und ohne (schon einmal berührte) Touchfläche ließe es sich nicht wecken");
   if (!healthSafeMode())
-    dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(), setupCode(), hostName());
+    dlog("# Einrichtung: WLAN \"%s\", Code %s  ·  Web: http://%s.local (Benutzer admin)\n", deviceId(),
+         setupCodeShown()[0] ? setupCodeShown() : "(entsteht beim ersten WLAN-Start)", hostName());
   dlog("# Befehle: HILFE · Selbsttest: DIAG\n");
   if (reason == WakeReason::DoubleTap || reason == WakeReason::Touch) startRecording();
   if (reason == WakeReason::UsbPlugged && S.recOnUsb) startRecording();

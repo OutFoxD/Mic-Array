@@ -299,6 +299,42 @@ def audio_task_haengt_kurz():
     check(all(x["overruns"] == 0 for x in b.diag()["audio"]["bus"]), "Überlauf ohne Grund", b)
 
 @scenario
+def einrichtungscode_zufaellig():
+    # Bis 2.4.3 aus der MAC berechnet (im Simulator 41815528) – die sendet das Einrichtungs-WLAN offen. Jetzt zufällig,
+    # erzeugt beim ersten Start des Funks, danach fest – auch über Werkseinstellungen hinweg.
+    d = Dev()
+    b = d.boot("", cmds="1500:@info|1600:CODE")
+    code = b.replies["info"][0]["setup_code"]
+    check(re.fullmatch(r"\d{8}", code) and code != "41815528", f"Code nicht zufällig: {code!r}", b)
+    check(b.has("Neuer Einrichtungscode: " + code) and b.has(f"offen, Code {code}") and b.has(f"Code: {code}"), "Code nicht überall derselbe", b)
+    b = d.boot("", run_ms=3000, cmds="1500:@cmd factory")
+    check(b.kind == "restart", "Werkseinstellungen starten nicht neu", b)
+    b = d.boot("", cmds="1500:@info")
+    check(b.replies["info"][0]["setup_code"] == code and not b.has("Neuer Einrichtungscode"), "Code nicht dauerhaft", b)
+    other = Dev().boot("", seed=4242, cmds="1500:@info").replies["info"][0]["setup_code"]
+    check(other != code, "zwei Geräte mit demselben Code", b)
+    b = Dev().boot("wifi_fail", cmds="1500:@info|1600:CODE")       # ohne Funk kein echter Zufall: noch keinen erzeugen
+    check(b.replies["info"][0]["setup_code"] == "" and b.has("noch keiner"), "Code ohne laufenden Funk erzeugt", b)
+
+@scenario
+def web_schutz_gegen_fremde_seiten():
+    # CSRF: ändernde Anfragen nur mit dem Kopf X-MicArray (die Seite des Geräts setzt ihn, ein fremdes Formular kann es nicht)
+    b = Dev().boot("", run_ms=6000, cmds="1500:HTTP POST /api/cmd?c=identify lan|1600:HTTP POST /api/cmd?c=identify lan hdr"
+                   "|1700:HTTP POST /api/settings?name=Fremd lan|1800:HTTP POST /api/settings?name=Eigen&led=40 lan hdr"
+                   "|1900:HTTP POST /api/cmd?c=identify ap|2000:HTTP POST /api/cmd?c=identify lan hdr noauth"
+                   "|2100:HTTP GET /api/status lan|2150:HTTP GET /api/status lan noauth|2200:HTTP GET /api/status ap noauth"
+                   "|2300:HTTP POST /api/del?f=x.wav lan|2400:@settings|2500:HTTP POST /update upload lan"
+                   "|2600:HTTP POST /update upload lan hdr")
+    h = b.replies.get("http", [])
+    want = [403, 200, 403, 200, 403, 401, 200, 401, 200, 403, 403, 200]
+    got = [x["code"] for x in h]
+    check(got == want, f"Antworten {got}, erwartet {want}", b)
+    check("X-MicArray" in h[0]["body"] and json.loads(h[1]["body"])["ok"], "Antworttexte falsch: " + str(h[:2]), b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Eigen" and c["led"] == 40, f"Einstellungen: {c}", b)
+    check(b.has("Firmware-Update") and b.kind == "restart", "Update mit Kopf nicht angenommen", b)
+
+@scenario
 def befehle_und_diagnose_text():
     b = Dev().boot("no_imu", cmds="1500:DIAG|1600:HILFE|1700:STATUS|1800:@diag")
     check(b.kind == "ran" and b.has("MicArray Diagnose") and b.has("GUARD_CLEAR"), "Befehle", b)

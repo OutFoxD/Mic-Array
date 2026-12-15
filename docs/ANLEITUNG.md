@@ -83,7 +83,7 @@ Dazu: Status (Akku, Pegel, Verbindungen, Kalibrierung), Aufnahme starten/stoppen
 
 0. **Web-Tool im Browser** (empfohlen zum Flashen und Einrichten; mehrere Geräte: Menü **„Geräte ▾“** oben – wechseln, hinzufügen, trennen): eine Webseite auf GitHub Pages, die über das USB-Kabel mit dem Gerät spricht – Firmware installieren, Diagnose und alle Einstellungen, ohne Treiber, ohne Arduino IDE, ohne Python. Chrome, Edge oder Brave – am Computer (Web Serial) und auf Android-Handys (WebUSB, USB-C-Kabel), mit demselben Ablauf; ein bekanntes Gerät verbindet sich von selbst, beim Installieren bleibt der Bildschirm an. Nicht auf iPhone/iPad. Einrichtung siehe `webtool/LIESMICH.md`.
 
-1. **Erster Start / Einrichtungs-WLAN**: Ist kein WLAN eingetragen, öffnet das Gerät ein eigenes WLAN **„MicArray-XXXX“**. Passwort ist der 8-stellige **Einrichtungscode** (aus der Chip-Kennung, steht auf dem Etikett, im seriellen Monitor und per USB-Befehl `CODE`). Handy verbinden → die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). WLAN und Server eintragen, speichern, fertig. Danach öffnet es sich von selbst **5 min nach dem Einschalten** und wenn das gespeicherte WLAN **1 min nicht erreichbar** ist. Von Hand: **Gerät 3 s auf den Kopf legen**, **Touchfläche oder BOOT-Taste 3 s halten**, USB-Befehl `SETUP` oder Knopf im Web-Interface. Von Hand geöffnet schließt es sich nach 15 min ohne Zugriff, von selbst geöffnet, sobald es nicht mehr nötig ist und 2 min niemand drin war.
+1. **Erster Start / Einrichtungs-WLAN**: Ist kein WLAN eingetragen, öffnet das Gerät ein eigenes WLAN **„MicArray-XXXX“**. Passwort ist der 8-stellige **Einrichtungscode** (zufällig, beim ersten Start des WLANs einmal erzeugt; steht auf dem Etikett, im Web-Tool, im seriellen Monitor und per USB-Befehl `CODE`; bleibt auch bei Werkseinstellungen). **Update auf 2.4.4:** Der Code ändert sich einmal – bis 2.4.3 ließ er sich aus der Gerätekennung ausrechnen, die das Einrichtungs-WLAN offen sendet. Neuen Code über USB ablesen und das Etikett neu drucken. Handy verbinden → die Seite öffnet sich von selbst (sonst `http://192.168.4.1`). WLAN und Server eintragen, speichern, fertig. Danach öffnet es sich von selbst **5 min nach dem Einschalten** und wenn das gespeicherte WLAN **1 min nicht erreichbar** ist. Von Hand: **Gerät 3 s auf den Kopf legen**, **Touchfläche oder BOOT-Taste 3 s halten**, USB-Befehl `SETUP` oder Knopf im Web-Interface. Von Hand geöffnet schließt es sich nach 15 min ohne Zugriff, von selbst geöffnet, sobald es nicht mehr nötig ist und 2 min niemand drin war.
 2. **Im WLAN**: `http://micarray-xxxx.local` (die Adresse steht im Status; Android-Browser finden `.local` nicht immer, dann die IP nehmen). Benutzer **admin**, Passwort = Einrichtungscode, bis du ein eigenes setzt.
 3. **Über USB, ohne WLAN**: `python empfaenger/einstellungen.py` startet die Seite auf `http://localhost:8088`, dann **„Mit Gerät verbinden“** und den USB-Port wählen. Funktioniert in **Chrome, Edge und Brave** am Computer und auf Android (nicht Safari/Firefox, nicht iPhone). Kein Passwort – wer das Kabel steckt, darf einstellen. Aufnahmen herunterladen und Firmware-Update gehen nur über WLAN.
 
@@ -173,7 +173,7 @@ python empfaenger.py ble                             # Bluetooth LE
 python einstellungen.py                              # Einstellungsseite über USB
 ```
 
-Jede Aufnahme wird eine eigene WAV-Datei im Ordner `aufnahmen/`, im Dateinamen steht die Geräte-ID (z. B. `MicArray-3F2A`). Mehrere Geräte im Raum senden gleichzeitig an denselben Server. Kanal 1–4 = Mic 1–4 (45°, 135°, 225°, 315°).
+Jede Aufnahme wird eine eigene WAV-Datei im Ordner `aufnahmen/`, im Dateinamen steht die Geräte-ID (z. B. `MicArray-3F2A`). Daneben liegt eine gleichnamige `.json` mit Gerät, Mic-Anordnung, Kalibrierung (und ab welchem Sample sie gilt), Start-Frame und allen Lücken. Lücken bis 10 min füllt der Empfänger mit Stille, damit die Zeitachse stimmt, und meldet sie. Mehrere Geräte im Raum senden gleichzeitig an denselben Server. Kanal 1–4 = Mic 1–4 (45°, 135°, 225°, 315°). Audio nimmt der Server erst nach der Anmeldung des Geräts an (mit `--token` nur mit dem richtigen Token); `--host 192.168.1.10` lauscht nur auf dieser Adresse.
 
 ## Protokoll (für eigene Server)
 
@@ -210,7 +210,7 @@ Der Server kann `{"cmd":"start"}`, `{"cmd":"stop"}`, `{"cmd":"sleep"}`, `{"cmd":
 
 ## Sicherheit
 
-- Das Einrichtungs-WLAN ist mit dem Einrichtungscode (WPA2) geschützt, die Seite im Heimnetz mit Benutzer/Passwort. Setz im Web-Interface ein eigenes Admin-Passwort – der Code steht ja auf dem Etikett.
+- Das Einrichtungs-WLAN ist mit dem Einrichtungscode (WPA2) geschützt, die Seite im Heimnetz mit Benutzer/Passwort. Setz im Web-Interface ein eigenes Admin-Passwort – der Code steht ja auf dem Etikett. Ab 2.4.4 nimmt das Gerät Änderungen nur von seiner eigenen Seite an (Kopf `X-MicArray`): eine fremde Webseite im selben Browser kann keine Einstellungen ändern und keine Firmware hochladen, auch wenn der Browser das Passwort gespeichert hat.
 - Die Seite läuft über HTTP, nicht HTTPS: Im eigenen Firmen-WLAN in Ordnung, in offenen Netzen nicht. Wer das Admin-Passwort kennt, kann die Server-Adresse ändern und damit das Audio umleiten.
 - Zurücksetzen ohne Passwort: per USB `SET admin_pass …` oder Werkseinstellungen (Web-Interface/USB). Die Kalibrierung bleibt dabei erhalten.
 

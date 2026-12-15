@@ -225,6 +225,29 @@ async def main():
                        (r["log"].count("open main") <= 3, f"Port {r['log'].count('open main')}x geöffnet – zu und wieder auf statt weiter fragen")])
         await scenario(b, "iphone_ohne_usb", {}, [], lambda r: [("iPhone" in r["serHint"], "kein Hinweis fürs iPhone"), (r["serDisabled"], "Knopf nicht gesperrt")],
             ua=IPHONE_UA, mobile=True, init="delete Navigator.prototype.serial; delete Navigator.prototype.usb;")
+        # ---------- Seite auf dem Gerät (WLAN): ändernde Anfragen tragen X-MicArray (Schutz vor fremden Seiten) ----------
+        ctx = await b.new_context(viewport={"width": 820, "height": 1400}); pg = await ctx.new_page(); seen = []; errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        async def api(route):
+            rq = route.request; path = rq.url.split("/", 3)[-1].split("?")[0]
+            seen.append((rq.method, path, rq.headers.get("x-micarray")))
+            body = {"api/info": info, "api/status": status, "api/settings": dict(settings, ble=0)}.get(path, {"ok": True, "msg": "ok"})
+            await route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        await pg.route("**/api/**", api); await pg.route("**/update", api)
+        await pg.goto(URL + "?http"); await pg.wait_for_timeout(700)
+        await pg.evaluate("async () => { await API.cmd('identify'); await API.save(new URLSearchParams({name: 'x'})); await API.del('a.wav'); }")
+        await pg.evaluate("() => { const f = new File([new Uint8Array(8)], 'fw.bin'); const dt = new DataTransfer(); dt.items.add(f); "
+                          "const i = document.querySelector('#fwFile'); i.files = dt.files; upload(); }")
+        await pg.wait_for_timeout(600)
+        posts = [x for x in seen if x[0] == "POST"]; gets = [x for x in seen if x[0] == "GET"]
+        problems = [f"Seitenfehler: {e}" for e in errs]
+        if sorted(p[1] for p in posts) != ["api/cmd", "api/del", "api/settings", "update"]: problems.append(f"POSTs: {posts}")
+        if any(p[2] != "1" for p in posts): problems.append(f"POST ohne X-MicArray: {[p for p in posts if p[2] != '1']}")
+        if not gets: problems.append("keine GET-Anfragen")
+        print(("ok    " if not problems else "FEHLER ") + "geraeteseite_sendet_x_micarray")
+        for m in problems: print("       -", m)
+        if problems: fails.append("geraeteseite_sendet_x_micarray")
+        await ctx.close()
         # ---------- gegen das echte ESP Web Tools: bekommt der Installer unser Gerät? ----------
         try:
             dist, ver = real_ewt(); print(f"       (echtes ESP Web Tools {ver})")

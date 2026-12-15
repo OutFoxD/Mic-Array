@@ -51,6 +51,17 @@ template <typename F> static void sendBig(F fill) {
   sendJson(200, js);
 }
 
+// Schutz vor fremden Webseiten (CSRF): Der Browser schickt das gemerkte Admin-Passwort bei jeder Anfrage ans Gerät mit,
+// auch wenn eine fremde Seite sie auslöst (z. B. ein verstecktes Formular, das ws_url auf einen anderen Server setzt oder
+// eine Firmware hochlädt). Ändernde Anfragen müssen deshalb den Kopf "X-MicArray" tragen: ein Formular kann ihn nicht
+// setzen, und fetch() einer fremden Seite müsste dafür erst per CORS-Vorabfrage fragen – die das Gerät nie erlaubt.
+static const char* const CSRF_HEADER = "X-MicArray";
+static bool sameSite() {
+  if (server->hasHeader(CSRF_HEADER)) return true;
+  sendJson(403, "{\"ok\":false,\"error\":\"Abgelehnt: Anfrage kam nicht von der Seite des Geräts (X-MicArray fehlt)\"}");
+  return false;
+}
+
 static void sendGz(const uint8_t* data, size_t len, const char* type) {
   server->sendHeader("Content-Encoding", "gzip");
   server->sendHeader("Cache-Control", "no-cache");
@@ -85,7 +96,7 @@ static void routes() {
     sendBig([](char* js, size_t n) { settingsJson(js, n); });
   });
   server->on("/api/settings", HTTP_POST, [] {
-    if (!auth()) return;
+    if (!auth() || !sameSite()) return;
     bool restart = false, ok = true; String bad;
     for (int i = 0; i < server->args() && ok; i++) {
       String k = server->argName(i);
@@ -96,7 +107,7 @@ static void routes() {
     sendJson(ok ? 200 : 400, js);
   });
   server->on("/api/cmd", HTTP_POST, [] {
-    if (!auth()) return;
+    if (!auth() || !sameSite()) return;
     char js[200]; apiCommand(server->arg("c").c_str(), js, sizeof(js)); sendJson(200, js);
   });
   server->on("/api/diag", HTTP_GET, [] {
@@ -152,7 +163,7 @@ static void routes() {
     f.close();
   });
   server->on("/api/del", HTTP_POST, [] {
-    if (!auth()) return;
+    if (!auth() || !sameSite()) return;
     String n = server->arg("f");
     if (!safeName(n)) { sendJson(400, "{\"ok\":false,\"error\":\"Ungültiger Name\"}"); return; }
     String path = "/rec/" + n;
@@ -165,7 +176,7 @@ static void routes() {
   // ---- Firmware-Update (.bin aus Arduino: Sketch -> Kompilierte Binärdatei exportieren) ----
   server->on("/update", HTTP_POST,
     [] {
-      if (!otaAuthOk) return;                         // Anmeldung wurde schon abgelehnt
+      if (!otaAuthOk) return;                         // Anmeldung oder Herkunft wurde schon abgelehnt
       bool ok = !Update.hasError();
       char js[160];
       snprintf(js, sizeof(js), ok ? "{\"ok\":true,\"msg\":\"Update fertig, Neustart\"}" : "{\"ok\":false,\"error\":\"%s\"}",
@@ -176,7 +187,7 @@ static void routes() {
     [] {
       HTTPUpload& up = server->upload();
       if (up.status == UPLOAD_FILE_START) {
-        otaAuthOk = auth();
+        otaAuthOk = auth() && sameSite();
         if (otaAuthOk) { dlog("# Firmware-Update: %s\n", up.filename.c_str()); Update.begin(UPDATE_SIZE_UNKNOWN); }
       } else if (!otaAuthOk) {
         return;
@@ -223,7 +234,12 @@ static void webTask(void*) {
 
 void webBegin() {
   if (webHandle) return;
-  if (!server) { server = new WebServer(80); routes(); }
+  if (!server) {
+    server = new WebServer(80);
+    static const char* headers[] = {CSRF_HEADER};
+    server->collectHeaders(headers, 1);              // sonst liest der Server den Kopf gar nicht erst ein
+    routes();
+  }
   server->begin();
   runWeb = true;
   lastReq = millis();

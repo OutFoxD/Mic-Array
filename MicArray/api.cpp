@@ -62,7 +62,7 @@ size_t apiInfo(char* out, size_t len) {
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"host\":\"%s.local\",\"ap_ssid\":\"%s\",\"setup_code\":\"%s\","
     "\"ap_ip\":\"192.168.4.1\",\"channels\":%d,\"rate\":%d,\"mic_angles\":[45,135,225,315],\"mic_radius_mm\":%d,"
     "\"elf\":\"%s\",\"safe\":%s}",
-    deviceId(), name, FW_VERSION, hostName(), deviceId(), setupCode(), NUM_CH, SAMPLE_RATE,
+    deviceId(), name, FW_VERSION, hostName(), deviceId(), setupCodeShown(), NUM_CH, SAMPLE_RATE,
     (int)lroundf(MIC_RADIUS_M * 1000), healthFirmwareId(), tf(healthSafeMode()));
 }
 

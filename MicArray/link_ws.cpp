@@ -87,6 +87,7 @@ static bool radioMode(wifi_mode_t m) {
   bool ok = WiFi.mode(m);
   healthLeave(M_WIFI, ok ? ModState::Ok : ModState::Failed, ok ? "" : "Funk startet nicht");
   if (!ok) dlog("# WLAN startet nicht – das Gerät läuft ohne WLAN weiter\n");
+  else setupCode();                           // fehlt noch einer: jetzt erzeugen – mit laufendem Funk ist der Zufall echt
   return ok;
 }
 

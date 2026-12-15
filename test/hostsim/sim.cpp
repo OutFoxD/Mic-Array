@@ -27,6 +27,7 @@
 #include <esp_sleep.h>
 #include <esp_app_desc.h>
 #include <driver/i2s_std.h>
+#include <WebServer.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -239,10 +240,52 @@ static std::vector<Cmd> cmds; static size_t cmdIdx = 0; static std::string inBuf
 // die Zeile ausgeführt. Nur "alles gelesen" reichte nicht – auf einem langsamen Rechner (GitHub) endete der Lauf
 // manchmal, bevor ein gelesener Befehl ausgeführt war (z. B. "@set ble=0" ohne Neustart, seit 2.4.1 gelegentlich).
 static bool lineOpen = false;
+// Simulierte HTTP-Anfragen (siehe mock/WebServer.h): kommen aus SIM_CMDS, der Web-Task holt sie ab
+static std::vector<SimHttpReq> httpQ; static int httpPending = 0; static std::atomic<bool> httpAp{false};
+static std::string urlDec(const std::string& x) {
+  std::string o;
+  for (size_t i = 0; i < x.size(); i++) {
+    if (x[i] == '+') o += ' ';
+    else if (x[i] == '%' && i + 2 < x.size()) { o += (char)strtol(x.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; }
+    else o += x[i];
+  }
+  return o;
+}
+static void queueCmd(const std::string& t) {           // inMx gehalten
+  if (t.rfind("HTTP ", 0) != 0) { inBuf += t + "\n"; return; }
+  SimHttpReq r; std::vector<std::string> w; size_t a = 5;
+  while (a < t.size()) { size_t b = t.find(' ', a); if (b == std::string::npos) b = t.size(); if (b > a) w.push_back(t.substr(a, b - a)); a = b + 1; }
+  if (w.size() < 2) return;
+  r.method = w[0];
+  std::string p = w[1]; size_t q = p.find('?');
+  r.path = p.substr(0, q);
+  if (q != std::string::npos)
+    for (size_t i = q + 1; i < p.size();) {
+      size_t e = p.find('&', i); if (e == std::string::npos) e = p.size();
+      std::string kv = p.substr(i, e - i); size_t eq = kv.find('=');
+      if (!kv.empty()) r.args.push_back({urlDec(kv.substr(0, eq)), eq == std::string::npos ? "" : urlDec(kv.substr(eq + 1))});
+      i = e + 1;
+    }
+  for (size_t i = 2; i < w.size(); i++) {
+    if (w[i] == "hdr") r.hdr = true; else if (w[i] == "ap") r.ap = true;
+    else if (w[i] == "noauth") r.auth = false; else if (w[i] == "upload") r.upload = true;
+  }
+  httpQ.push_back(r); httpPending++;
+}
+bool sim_http_take(SimHttpReq& r) {
+  std::lock_guard<std::mutex> l(inMx);
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
+  if (httpQ.empty()) return false;
+  r = httpQ.front(); httpQ.erase(httpQ.begin());
+  return true;
+}
+void sim_http_done() { std::lock_guard<std::mutex> l(inMx); httpPending--; lastCmdReal = realMs(); }
+void sim_http_via_ap(bool on) { httpAp = on; }
+bool sim_http_is_ap() { return httpAp; }
 int sim_in(int port) {
   if (port != 0) return -1;
   std::lock_guard<std::mutex> l(inMx);
-  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
   if (inBuf.empty()) return -1;
   int c = (unsigned char)inBuf[0]; inBuf.erase(0, 1);
   if (c == '\n') lineOpen = true;
@@ -251,10 +294,10 @@ int sim_in(int port) {
 }
 static bool cmdsDone() {
   std::lock_guard<std::mutex> l(inMx);
-  return cmdIdx == cmds.size() && inBuf.empty() && !lineOpen && realMs() - lastCmdReal > 250;
+  return cmdIdx == cmds.size() && inBuf.empty() && !lineOpen && httpPending == 0 && realMs() - lastCmdReal > 250;
 }
 int SimSerial::available() { if (port_ != 0) return 0; std::lock_guard<std::mutex> l(inMx);
-  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) inBuf += cmds[cmdIdx++].text + "\n";
+  while (setupDone >= 0 && cmdIdx < cmds.size() && sim_millis() >= setupDone + cmds[cmdIdx].at) queueCmd(cmds[cmdIdx++].text);
   if (lineOpen) { lineOpen = false; lastCmdReal = realMs(); }   // Zeile ausgeführt: ab jetzt zählen die 250 ms
   return (int)inBuf.size(); }
 int SimSerial::read() { return sim_in(port_); }

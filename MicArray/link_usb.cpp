@@ -67,8 +67,10 @@ static void handleLine(char* line) {
     if (!quiet()) out->printf("%s\n", js);
   }
   else if (!strcmp(line, "CODE")) {
+    const char* c = setupCodeShown();
     if (!quiet()) out->printf("Einrichtungs-WLAN: %s  Code: %s  Adresse: http://192.168.4.1  "
-                              "(im Heimnetz: http://%s.local, Benutzer admin)\n", deviceId(), setupCode(), hostName());
+                              "(im Heimnetz: http://%s.local, Benutzer admin)\n", deviceId(),
+                              c[0] ? c : "noch keiner – entsteht beim ersten Start des WLANs", hostName());
   }
   else if (!strcmp(line, "HILFE") || !strcmp(line, "HELP") || !strcmp(line, "?")) {
     if (!quiet()) out->printf("# Befehle: STATUS, DIAG, LEDTEST, CODE, GET, SET <schlüssel> <wert>, REC ON/OFF, "

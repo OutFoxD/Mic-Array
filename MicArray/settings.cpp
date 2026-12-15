@@ -2,6 +2,8 @@
 #include "shared.h"
 #include "config.h"
 #include <Preferences.h>
+#include <atomic>
+#include "health.h"
 
 Settings S;
 
@@ -188,18 +190,45 @@ size_t settingsJson(char* out, size_t len) {
     S.bench ? "true" : "false", (unsigned)S.touch);
 }
 
+static char code[12] = "";
+static std::atomic<bool> codeReady{false};
+static SemaphoreHandle_t codeMx = nullptr;
+
+static bool validCode(const char* c) { return strlen(c) == 8 && strspn(c, "0123456789") == 8; }
+
+void identBegin(bool load) {
+  if (!codeMx) codeMx = xSemaphoreCreateMutex();
+  if (!load) return;
+  Preferences p;
+  if (!p.begin("ident", true)) return;                // noch nie gespeichert
+  char c[12] = "";
+  if (p.isKey("code")) p.getString("code", c, sizeof(c));
+  p.end();
+  if (validCode(c)) { strcpy(code, c); codeReady = true; }
+}
+
 const char* setupCode() {
-  static char code[12] = "";
-  if (!code[0]) {
-    uint64_t mac = ESP.getEfuseMac();
-    uint32_t h = 2166136261u;                       // FNV-1a über MAC + Salz
-    const char* salt = "MicArray-Einrichtung";
-    for (int i = 0; i < 6; i++) { h ^= (uint8_t)(mac >> (8 * i)); h *= 16777619u; }
-    for (const char* p = salt; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
-    snprintf(code, sizeof(code), "%08lu", (unsigned long)(h % 100000000UL));
+  if (codeReady) return code;
+  if (codeMx) xSemaphoreTake(codeMx, portMAX_DELAY);
+  if (!codeReady) {
+    uint32_t v;
+    do { v = esp_random(); } while (v >= 4200000000u);   // 8 Ziffern ohne Schieflage (4,2 Mrd. = 42 x 10^8)
+    char c[12]; snprintf(c, sizeof(c), "%08lu", (unsigned long)(v % 100000000u));
+    bool stored = false;
+    if (healthOk(M_NVS)) {                               // Einstellungsspeicher gesperrt: nur bis zum nächsten Start
+      Preferences p;
+      if (p.begin("ident", false)) { stored = p.putString("code", c) == 8; p.end(); }
+    }
+    strcpy(code, c);
+    codeReady = true;
+    dlog("# Neuer Einrichtungscode: %s%s (Befehl CODE zeigt ihn jederzeit)\n", code,
+         stored ? " – bleibt ab jetzt fest" : " – nicht gespeichert (Einstellungsspeicher gesperrt)");
   }
+  if (codeMx) xSemaphoreGive(codeMx);
   return code;
 }
+
+const char* setupCodeShown() { return codeReady ? code : ""; }
 
 const char* adminPassword() { return S.adminPass[0] ? S.adminPass : setupCode(); }
 bool wifiConfigured() { return S.wifiSsid[0] != 0; }
