@@ -13,6 +13,10 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
 - Tests on `main`: `sh test/run_all.sh` → 52 simulator scenarios, unit tests, receiver: all pass;
   `python3 test/webserial/run.py` → 46 browser scenarios pass. Mic-Array CI ("Test and build") green.
 
+- **15 Dec, 16:55:** chat 2's T1, T2a, T2b are done on `fw-2.6` (see `docs/STATUS-CHAT2.md`). T3 checked on branch
+  `claude/project-thread-1n76qb` (= `fw-2.6` + T3 notes): review items 5–9 all still open, proposals in
+  `STATUS-CHAT2.md`, waiting for the user. UI work of chat 1 not started yet.
+
 ## What the user asked for (15 Dec, 14:47, verbatim)
 
 > das wlan setting ist unintuitiv und gibt keine infos über die verbindung
