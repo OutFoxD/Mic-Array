@@ -78,7 +78,7 @@ size_t apiStatus(char* out, size_t len) {
     "\"wifi\":{\"on\":%s,\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\","
     "\"channel\":%u,\"bssid\":\"%s\",\"gw\":\"%s\",\"since_s\":%ld,\"tries\":%u,\"reason\":%u,\"reason_text\":%s,\"down_s\":%ld},"
     "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
-    "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu},"
+    "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu,\"rec\":%lu},"
     "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
     deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)(healthOk(M_BATT) ? G.battMv : 0),   // ohne brauchbare Messung: 0
@@ -92,7 +92,7 @@ size_t apiStatus(char* out, size_t len) {
     (unsigned)wl.ap.channel, wl.ap.bssid, wl.ap.gw, wl.up ? secsSince(wl.upMs) : -1L, (unsigned)wl.tries, (unsigned)wl.reason, rj,
     wl.wasDown ? secsSince(wl.downMs) : -1L,
     tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
-    tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb,
+    tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb, (unsigned long)ci.recId,
     tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }

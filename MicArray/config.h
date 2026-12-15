@@ -109,7 +109,8 @@
 // ---------- Kurzaufnahmen im internen Flash (siehe clips.h) ----------
 #define CLIP_MAX_S            30      // Start/Stopp endet spätestens nach so vielen Sekunden
 #define CLIP_BACK_S           15      // "letzte Sekunden sichern"
-#define CLIP_MAX_COUNT        24      // mehr Clips: die ältesten werden gelöscht
+#define CLIP_MAX_COUNT        32      // mehr Dateien: die ältesten werden gelöscht (9 MB ≈ 9 Teile à 30 s + Kurzaufnahmen;
+                                      //   die Liste muss in die 4-kB-Antwort passen: ~90 Byte je Datei)
 #define CLIP_FLASH_RESERVE_KB 768     // so viel bleibt im Flash-Dateisystem immer frei
 #define CLIP_PSRAM_RESERVE_KB 512     // ohne so viel freien PSRAM keine Kurzaufnahmen (sie brauchen 10 kB)
 

@@ -768,6 +768,99 @@ def wlan_ausschalten():
     check(s["setup"] and s["ap_info"]["why"] == 3 and not s["wifi"]["on"] and not b.has("[sim] WLAN-Suche"),
           f"nach dem Einschalten: setup={s['setup']} {s['ap_info']} {s['wifi']}", b)
 
+# ---------------- Jede Aufnahme auch im Gerät (2.6) ----------------
+SEG = 30 * 16000 // 1017 * 1017          # Teil einer Aufnahme: ganze ADPCM-Blöcke (~29,9 s)
+
+def rms_db(x):
+    m = sum(x) / len(x)
+    return 20 * math.log10(math.sqrt(sum((v - m) ** 2 for v in x) / len(x)) / 32768)
+
+@scenario
+def aufnahme_im_geraet_in_teilen():
+    # Aufnahme ~100 s auf 3 MB Flash: Teile à ~30 s, die ältesten (auch Teile derselben Aufnahme) weichen, die Reserve
+    # bleibt. Liste und Status nennen Aufnahme-Nummer und Teil; jeder Teil ist für sich lesbar und hat den Pegel der Quelle.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("ffat_kb:3072,src_deg:60,src_db:-26", reset="deepsleep", wake="tap", run_ms=114000, speed=10,
+               cmds="40000:@status|40500:@clips|41000:@cmd clip_last|100000:@cmd rec_off|101000:@status|108000:@clips"
+                    "|108500:@status|109000:@cmd clip_last|113000:@clips")
+    check(b.kind == "ran", "läuft nicht durch", b)
+    s1, s2, s3 = b.replies["status"]
+    l1, l2, l3 = b.replies["clips"]
+    rec = s1["clips"]["rec"]
+    check(s1["rec"] and s1["clips"]["busy"] and rec >= 1, f"während der Aufnahme: {s1['clips']}", b)
+    check(l1["kind"] == "rec" and l1["rec"] == rec and l1["part"] >= 2 and any(c["rec"] == rec and c["part"] == 1 for c in l1["clips"]),
+          f"Liste während der Aufnahme: {l1}", b)
+    c1 = b.replies["cmd"][0]
+    check(c1["ok"] is False and "schon im Gerät" in c1["error"], f"„Letzte 15 s“ während der Aufnahme: {c1}", b)
+    check(all(l["free_kb"] >= 768 for l in (l1, l2, l3)), "Reserve unterschritten: " + str([l["free_kb"] for l in (l1, l2, l3)]), b)
+    check(not l2["busy"] and l2["rec"] == 0 and s3["clips"]["rec"] == 0, f"nach dem Stopp: {l2} {s3['clips']}", b)
+    parts = sorted((c for c in l2["clips"] if c["rec"] == rec), key=lambda c: c["part"])
+    nums = [c["part"] for c in parts]
+    check(len(parts) >= 2 and 1 not in nums and nums == list(range(nums[0], nums[-1] + 1)) and nums[-1] == 4,
+          f"Teile nach dem Stopp: {nums} (erwartet …, 4 ohne Teil 1)", b)
+    check(b.has("Teil 1 dieser Aufnahme gelöscht"), "Löschen eines Teils der laufenden Aufnahme nicht gemeldet", b)
+    total = 0
+    for c in parts:
+        fmt, n, ch = ima.decode(clip_file(d, c["name"]))
+        total += n
+        if c["part"] != nums[-1]: check(n == SEG, f"{c['name']}: {n} Frames statt {SEG}", b)
+        for k in range(4):
+            r = rms_db(ch[k][4000:20000])
+            check(abs(r - (-26)) < 2.5, f"{c['name']} Mic {k + 1}: {r:.1f} dBFS statt -26", b)
+    check(abs(total / 16000 - (nums[-1] - nums[0]) * SEG / 16000 - parts[-1]["secs"]) < 0.2, "Teile passen nicht aneinander", b)
+    # ohne Aufnahme: „Letzte 15 s“ geht wieder – eigene Datei, keine Aufnahme (rec 0, part 1)
+    c2 = b.replies["cmd"][-1]
+    new = l3["clips"][0]
+    check(c2["ok"] and new["rec"] == 0 and new["part"] == 1 and abs(new["secs"] - 15) < 0.3, f"„Letzte 15 s“ danach: {c2} {new}", b)
+    save("clips_aufnahme_teile", l2)
+
+@scenario
+def aufnahme_im_geraet_schlafen_neustart_absturz():
+    # Schlafen und Neustart schließen den laufenden Teil sauber ab; ein Absturz (Stromausfall) wird beim nächsten Start
+    # repariert und behält Aufnahme-Nummer und Teil.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("", reset="deepsleep", wake="tap", run_ms=20000, speed=10, cmds="12000:SLEEP")
+    check(b.kind == "sleep" and b.has("Aufnahme im Gerät: clip_0001.ima fertig"), "vor dem Schlafen nicht abgeschlossen", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0001.ima"))
+    check(9 <= n / 16000 <= 13, f"{n / 16000:.1f} s statt ~12", b)
+    # langsamer Flash: beim Neustart hängt das Schreiben ~1 s hinterher – ohne Warten wäre der Teil abgeschnitten
+    b = d.boot("ffat_slow:40", reset="deepsleep", wake="tap", run_ms=20000, speed=10, cmds="10000:@cmd restart")
+    check(b.kind == "restart" and b.has("Aufnahme im Gerät: clip_0002.ima fertig"), "vor dem Neustart nicht abgeschlossen", b)
+    b = d.boot("crash_at:12000", reset="deepsleep", wake="tap", run_ms=20000, speed=10)
+    check(b.kind == "crash", "Absturz fehlt", b)
+    b = d.boot("", run_ms=5000, cmds="4000:@clips")
+    check(b.has("clip_0003.ima nach Stromausfall repariert") and not b.has("clip_0002.ima nach Stromausfall"), "Reparatur", b)
+    lst = {c["name"]: c for c in b.replies["clips"][0]["clips"]}
+    check([lst[f"clip_000{i}.ima"]["rec"] for i in (1, 2, 3)] == [1, 2, 3] and all(c["part"] == 1 for c in lst.values()),
+          f"Aufnahme-Nummern nach Neustart / Absturz: {lst}", b)
+    fmt, n, ch = ima.decode(clip_file(d, "clip_0003.ima"))
+    check(n > 4 * 16000, f"reparierter Teil: {n} Frames", b)
+
+@scenario
+def aufnahme_ohne_flash_oder_psram():
+    # Flash oder PSRAM fehlen: die Aufnahme läuft trotzdem (Server, SD, USB), und Schlafen wartet auf nichts
+    for fail in ("ffat_fail", "psram_free_kb:400"):
+        b = Dev(nvs={"cfg/idle": "0"}).boot(fail, reset="deepsleep", wake="tap", run_ms=12000, speed=10, cmds="8000:@status|9000:SLEEP")
+        s = b.replies["status"][0]
+        check(s["rec"] and not s["clips"]["ready"] and s["clips"]["rec"] == 0, f"{fail}: {s['rec']} {s['clips']}", b)
+        check(b.kind == "sleep", f"{fail}: schläft nicht ({b.kind})", b)
+
+@scenario
+def aufnahme_beendet_laufende_kurzaufnahme():
+    # Eine alte Datei aus 2.5 (Kopf ohne "mrec") liegt schon im Flash: wird gelistet (rec 0, part 1), die Nummern laufen weiter.
+    # Startet eine Aufnahme, während eine Kurzaufnahme läuft: die Kurzaufnahme endet, die Aufnahme kommt ganz ins Gerät.
+    d = Dev()
+    os.makedirs(os.path.join(d.ffat, "clips")); open(os.path.join(d.ffat, ".formatted"), "w").close()
+    open(os.path.join(d.ffat, "clips", "clip_0007.ima"), "wb").write(ima.encode([[0] * 16000] * 4))
+    b = d.boot("", run_ms=17000, speed=10, cmds="6000:@cmd clip_start|8000:@cmd rec_on|12000:@cmd rec_off|16000:@clips")
+    lst = {c["name"]: c for c in b.replies["clips"][0]["clips"]}
+    check(set(lst) == {"clip_0007.ima", "clip_0008.ima", "clip_0009.ima"}, f"Dateien: {sorted(lst)}", b)
+    check(lst["clip_0007.ima"]["rec"] == 0 and lst["clip_0007.ima"]["part"] == 1 and abs(lst["clip_0007.ima"]["secs"] - 1) < 0.1,
+          f"Datei aus 2.5: {lst['clip_0007.ima']}", b)
+    k, r = lst["clip_0008.ima"], lst["clip_0009.ima"]
+    check(k["rec"] == 0 and 1.5 <= k["secs"] <= 2.6, f"Kurzaufnahme: {k}", b)
+    check(r["rec"] == 9 and r["part"] == 1 and 3.5 <= r["secs"] <= 4.6, f"Aufnahme: {r}", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:

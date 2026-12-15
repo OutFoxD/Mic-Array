@@ -86,7 +86,7 @@ scenario fails if `status.wifi` exceeds 420 B.
 - `diag_test.cpp`: reason texts, hint only from 3 tries and only while not connected.
 - Example statuses for browser tests: `test/hostsim/build/status_wlan_verbunden.json`, `status_wlan_passwort.json`,
   `status_wlan_weg.json` (written by `run.py`, like the other samples).
-- Run before the push: `sh test/run_all.sh` → **53** scenarios, unit tests, receiver: 0 Fehler;
+- Run before the T1 push: `sh test/run_all.sh` → **53** scenarios, unit tests, receiver: 0 Fehler;
   `python3 test/webserial/run.py` → 0 Fehler (the real-ESP-Web-Tools check was skipped: no npm CDN in this sandbox);
   Wi-Fi scenarios once more pinned to one core (`taskset -c 0`): 0 Fehler.
 
@@ -106,6 +106,82 @@ scenario fails if `status.wifi` exceeds 420 B.
   for a connected station) – handled either way.
 - AUTH_EXPIRE (2) can also mean an auth timeout at the edge of range; the text keeps the question mark.
 
-## T2 – waiting for the user's answers (nothing started)
+## T2b – "Mit WLAN verbinden" (decision 5a): done
+
+- Setting **`wifi_on`** (bool, default `true`, NVS key `wifion`), in `@settings` as `"wifi_on"`, set with `set wifi_on=0|1`
+  (takes effect immediately, no restart). **`status.wifi.on`** (bool).
+- Off: the station disconnects and isn't retried; SSID and password stay (`wifi_ssid`, `wifi_pass_set` unchanged); the
+  radio is switched off entirely unless the setup Wi-Fi is open (saves power). Blue LED: `schwach` (like "no Wi-Fi").
+- Setup Wi-Fi while off: the rule "saved Wi-Fi unreachable for 1 min → open" doesn't fire (nothing is searched).
+  Unchanged: open by hand (web, `SETUP`, upside down, touch/BOOT held) and 5 min after power-on. With no SSID saved it
+  is open as before, whatever `wifi_on` says.
+- Diagnose: Wi-Fi line and module note say „Mit WLAN verbinden“ aus (instead of "aus – startet im Hintergrund").
+- Firmware detail: the net task now reconnects only if the credentials differ from the ones the station is running with.
+  `settingsSet` changes `S` before the reconfigure signal reaches the net task, so switching on used to search twice.
+- UI note: with `wifi_on` off, `/api/scan` / `@scan` answers `{"ok":false,"error":"WLAN aus"}` if the radio has never
+  started since boot – the network list in the Wi-Fi card needs the switch on first (or the setup Wi-Fi open).
+- Scenario `wlan_ausschalten`: off at run time (disconnects, radio off, > 1 min without the setup Wi-Fi opening, credentials
+  kept, exactly one search at start and one when switched on again), stays off after a restart (radio never starts),
+  power-on with it off (setup Wi-Fi opens for 5 min, no station search). Mutation-checked (old setup rule → fails).
+  `settings_test.cpp` covers the key.
+
+## T2a – every recording also in the device (decision 1a): done
+
+Every recording (`rec_on` … `rec_off`, double tap, touch, `REC ON`, server `start`) is also written to the flash, from
+its first frame (`G.recStartFrame` – also when the flash was still mounting at the start, up to the 45 s audio buffer).
+Parts of **29.9 s** (whole ADPCM blocks, so joined parts have no padded block in the middle), one file each, named
+`clip_NNNN.ima` as before. Before each part the oldest files are deleted until a whole part plus the 768 kB reserve fits –
+that includes earlier parts of the running recording, so a recording longer than the free flash keeps its **newest** part
+(9 MB ≈ 8 parts ≈ 4 min). `CLIP_MAX_COUNT` 24 → **32** (more doesn't fit the 4 kB `@clips` answer; the list is now cut
+short instead of becoming invalid JSON if it ever would).
+
+**JSON for the UI:**
+
+| Where | New | Meaning |
+|---|---|---|
+| `@clips` / `/api/clips`, each entry | `"rec"`, `"part"` | recording number and part 1…n; `rec: 0` = not part of a recording ("Letzte 15 s", old clip_start/stop, files from 2.5), then `part: 1` |
+| `@clips`, top level | `"rec"`, `"part"`, `"kind": "rec"` | the recording being written right now and its part (0 = none); `kind` is `"rec"` / `"live"` / `"back"` / `""` |
+| `status.clips` | `"rec"` | recording being written (0 = none) |
+
+**Deviation from the handover: `rec` is not `G.sessionId`.** Session numbers start at 1 again after every wake from sleep
+(`bootId` comment), so two recordings from different days would both be "session 1" and the UI would join them. `rec` is
+the number of the recording's first file (`clip_0009.ima` → `rec: 9`): unique among the stored files, also after
+restarts, and still valid when part 1 has been deleted (the group just starts at part 3). `status.clips.rec` uses the same
+number, so the UI can mark the group that is still growing. The part currently written is listed under `"current"`, not
+in `clips` (as before).
+
+Stored in the file: a RIFF chunk `mrec` (u32 rec, u16 part, u16 0) before `data` – the header is 76 bytes now instead of
+60. The 2.5 page's decoder and `ima.py` walk the chunks, so old pages still play and download the new files; files from
+2.5 (60-byte header) are read and repaired as before and listed with `rec: 0`.
+
+**Other behaviour:**
+- "Letzte 15 s" / `clip_start` **during** a recording: `{"ok":false,"error":"Die Aufnahme wird schon im Gerät
+  gespeichert"}`. Without a recording they work as before (own file, `rec: 0`).
+- A recording that starts while a manual `clip_start` runs: that clip ends there, the recording gets its own files.
+- `clip_stop` doesn't stop a recording's flash copy (the old 2.5 page shows "läuft" during a recording – its stop button
+  does nothing then). `rec_off` does.
+- Sleep (button, idle, low battery) and **restart** wait up to 2 s for the part to be closed. Restart didn't wait before
+  (a manual clip was cut and repaired on the next boot); it now does, for manual clips too.
+- A recording still doesn't keep the device awake (manual clips do, as before).
+- No flash or too little PSRAM: recordings run as before to server / SD / USB; sleep doesn't wait.
+- A crash / power loss during a recording: the cut part is repaired on the next start and keeps `rec`/`part`.
+
+**Scenarios:** `aufnahme_im_geraet_in_teilen` (100 s on 3 MB flash: parts 1–2 deleted while recording, reserve kept,
+status/list show `rec`/`part`, every part decodes with the source level, parts add up, "Letzte 15 s" refused during
+and working after), `aufnahme_im_geraet_schlafen_neustart_absturz` (sleep and restart close the part – the restart run
+uses a slow flash so the writer lags ~1 s; without the new wait it fails, checked –, crash → repaired with `rec`/`part`),
+`aufnahme_ohne_flash_oder_psram`, `aufnahme_beendet_laufende_kurzaufnahme` (incl. a 2.5-format file already in flash).
+Example list for browser tests: `test/hostsim/build/clips_aufnahme_teile.json`.
+
+Run before the T2 push: `sh test/run_all.sh` → **58** scenarios, unit tests, receiver: 0 Fehler;
+`python3 test/webserial/run.py` → 0 Fehler (real-ESP-Web-Tools check skipped, no npm CDN here); clip and Wi-Fi
+scenarios pinned to one core: 0 Fehler. Not tested on the board; the real firmware is compiled by CI.
+
+## For chat 1 (T2)
+
+- Changelog suggestions: „Jede Aufnahme wird jetzt auch im Gerät gespeichert (in Teilen zu 30 s; ist der Speicher voll,
+  weichen die ältesten).“ – „Neuer Schalter „Mit WLAN verbinden“: WLAN aus, ohne die Zugangsdaten zu vergessen.“
+- README: Interfaces (`wifi_on`, `status.wifi.on`, `rec`/`part` in `@clips`, `status.clips.rec`, `kind: "rec"`),
+  "Short clips in flash" (recordings in parts, `mrec` chunk, `CLIP_MAX_COUNT` 32), Tests: 58 scenarios.
 
 ## T3 – not started

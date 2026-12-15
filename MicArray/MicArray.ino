@@ -534,6 +534,8 @@ void loop() {
     restartAt = 0;
     stopRecording();
     waitWhile(storageBusy, 100);
+    clipsStop();
+    waitWhile(clipsBusy, 100);                   // Aufnahme / Kurzaufnahme im Gerät sauber abschließen
     waitWhile(wsLinkBusy, 250);
     wsLinkStop();
     ledsOff();
