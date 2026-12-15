@@ -13,6 +13,7 @@
 //   SIM_WAKE   none|tap|vbus|timer|touch                               (nach Tiefschlaf)
 //   SIM_RUN_MS so lange (virtuell, ab Ende von setup) laufen, dann "ran"   (Standard 4000)
 //   SIM_CMDS   Befehle an die COM-Buchse, ms ab Ende von setup: "1500:@diag full|3000:GUARD_CLEAR"
+//              "WSRX <text>" = Nachricht vom WebSocket-Server (Antworten des Geräts: "@wstx <text>")
 //   SIM_FW     Firmware-Kennung (ELF-SHA256), Standard 5e1f…
 // =====================================================================
 #include <Arduino.h>
@@ -253,7 +254,19 @@ static std::string urlDec(const std::string& x) {
   }
   return o;
 }
+// Simulierte Nachrichten vom WebSocket-Server ("WSRX <text>" in SIM_CMDS), zugestellt in WebSocketsClient::loop()
+static std::vector<std::string> wsQ; static std::mutex wsMx;
+bool simWsTake(std::string& out) {
+  std::lock_guard<std::mutex> l(wsMx);
+  if (wsQ.empty()) return false;
+  out = wsQ.front(); wsQ.erase(wsQ.begin()); return true;
+}
+void simWsSent(const char* t) {
+  std::lock_guard<std::mutex> l(outMx);
+  fprintf(stdout, "@wstx %s\n", t);
+}
 static void queueCmd(const std::string& t) {           // inMx gehalten
+  if (t.rfind("WSRX ", 0) == 0) { std::lock_guard<std::mutex> l(wsMx); wsQ.push_back(t.substr(5)); return; }
   if (t.rfind("HTTP ", 0) != 0) { inBuf += t + "\n"; return; }
   SimHttpReq r; std::vector<std::string> w; size_t a = 5;
   while (a < t.size()) { size_t b = t.find(' ', a); if (b == std::string::npos) b = t.size(); if (b > a) w.push_back(t.substr(a, b - a)); a = b + 1; }
@@ -683,7 +696,8 @@ bool Preferences::get(const char* k, char* out, size_t n) {
 }
 void Preferences::put(const char* k, const char* v) {
   if (ro_) return;
-  std::lock_guard<std::mutex> l(nvsMx); auto m = nvsRead(); m[std::string(ns_) + "/" + k] = v; nvsWrite(m);
+  { std::lock_guard<std::mutex> l(nvsMx); auto m = nvsRead(); m[std::string(ns_) + "/" + k] = v; nvsWrite(m); }
+  if (sim_fail("nvs_slow")) sim_sleep_ms(30);           // langsamer Flash: Speichern aller Einstellungen ≈ 0,6 s
 }
 
 // ---------------- Start ----------------

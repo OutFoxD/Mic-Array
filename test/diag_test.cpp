@@ -97,5 +97,14 @@ int main() {
 
   static char txt[2600]; base(); A.winFails[1] = 2; apiDiagText(txt, sizeof(txt)); printf("%s", txt);
   assert(has(txt, "Mic 4") && has(txt, "Hinweis"));
+  // Server-Befehle (WebSocket): nur "cmd" bzw. "type" auf oberster Ebene, oder die ganze Nachricht als JSON-Text
+  auto wc = [](const char* m) { static char o[16]; return wsCommand(m, strlen(m), o, sizeof(o)) ? std::string(o) : std::string("-"); };
+  assert(wc("{\"cmd\":\"start\"}") == "start" && wc(" { \"type\" : \"stop\" } ") == "stop" && wc("\"sleep\"") == "sleep");
+  assert(wc("{\"type\":\"x\",\"cmd\":\"identify\"}") == "identify");           // cmd vor type
+  assert(wc("{\"type\":\"log\",\"msg\":\"start\"}") == "log");                  // nur type – kein Befehl der Firmware
+  assert(wc("{\"msg\":\"start\"}") == "-" && wc("{\"a\":{\"cmd\":\"start\"}}") == "-" && wc("[\"start\"]") == "-");
+  assert(wc("start") == "-" && wc("{\"cmd\":\"start") == "-" && wc("") == "-" && wc("{\"cmd\":1}") == "-");
+  assert(wc("{\"n\":\"a\\\"cmd\\\":\\\"start\",\"cmd\":\"stop\"}") == "stop");   // Escapes im Text davor
+  assert(wc("{\"cmd\":\"ein-sehr-langer-befehl-ohne-ende\"}") == "-");          // zu lang = kein Befehl, nicht abgeschnitten
   printf("Alle Diagnose-Fälle OK\n");
 }

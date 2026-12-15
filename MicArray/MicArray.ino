@@ -363,6 +363,7 @@ void setup() {
   if (healthMayStart(M_NVS)) {
     healthEnter(M_NVS); settingsLoad(); identBegin(true); healthLeave(M_NVS, ModState::Ok);
   } else { settingsDefaults(); identBegin(false); }
+  apiBegin();                                    // Sperre für Einstellungs-Änderungen (Web und USB gleichzeitig)
   feedLoopWDT();
 
   // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung

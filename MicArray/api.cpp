@@ -108,22 +108,46 @@ size_t apiInfo(char* out, size_t len) {
 }
 
 // ---------------- Einstellungen ----------------
+// Web und USB ändern die Einstellungen in verschiedenen Tasks. Ohne Sperre teilten sie sich die Sicherungskopie:
+// scheiterte eine Änderung der einen Seite, rollte sie die gleichzeitige der anderen mit zurück (Review-Punkt 8).
 static Settings backup;
-static bool backupTaken = false;
+static SemaphoreHandle_t setMx = nullptr;
+static TaskHandle_t setHolder = nullptr;        // wer gerade ändert; nur der liest/schreibt backup
+static volatile bool setLocked = false;         // (der Halter darf nullptr sein: setup / Haupt-Thread im Test)
+static const uint32_t SET_WAIT_MS = 2000;
+
+void apiBegin() { if (!setMx) setMx = xSemaphoreCreateMutex(); }
+
+static bool settingsLock() {
+  TaskHandle_t me = xTaskGetCurrentTaskHandle();
+  if (setLocked && setHolder == me) return true;       // schon gesperrt (weitere Werte derselben Änderung)
+  if (setMx && xSemaphoreTake(setMx, pdMS_TO_TICKS(SET_WAIT_MS)) != pdTRUE) return false;
+  setHolder = me; setLocked = true;
+  backup = S;
+  return true;
+}
+
+static void settingsUnlock() {
+  setLocked = false; setHolder = nullptr;
+  if (setMx) xSemaphoreGive(setMx);
+}
 
 bool apiSetOne(const char* key, const char* value, bool* restart) {
-  if (!backupTaken) { backup = S; backupTaken = true; }
+  if (!settingsLock()) return false;
   return settingsSet(key, value, restart);
 }
 
 size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, size_t len) {
+  if (!setLocked || setHolder != xTaskGetCurrentTaskHandle()) {   // nichts gesetzt – oder die Sperre kam nicht
+    if (ok) return snprintf(out, len, "{\"ok\":true,\"restart\":false}");
+    return snprintf(out, len, "{\"ok\":false,\"error\":\"Einstellungen werden gerade woanders geändert – nochmal versuchen\"}");
+  }
   if (!ok) {
-    if (backupTaken) S = backup;                 // nichts halb übernehmen
-    backupTaken = false;
+    S = backup;                                  // nichts halb übernehmen
+    settingsUnlock();
     char k[60]; jstr(k, sizeof(k), badKey ? badKey : "");
     return snprintf(out, len, "{\"ok\":false,\"error\":\"Ungültiger Wert\",\"key\":%s}", k);
   }
-  backupTaken = false;
   // Alles wirkt sofort, ohne Neustart (nur Bluetooth an/aus braucht einen): WLAN, Server und Zeitzone
   // übernimmt der WLAN-Task, die LEDs und das Schlafen lesen S laufend.
   uint8_t net = 0;
@@ -131,7 +155,9 @@ size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, s
   if (backup.wsEnable != S.wsEnable || strcmp(backup.wsUrl, S.wsUrl) || strcmp(backup.wsToken, S.wsToken)) net |= NET_SERVER;
   if (strcmp(backup.tz, S.tz)) net |= NET_TZ;
   settingsSave();
-  imuSetTapThreshold(S.tap);
+  uint8_t tap = S.tap;
+  settingsUnlock();                              // gespeichert: der Rest liest S nur
+  imuSetTapThreshold(tap);
   if (net) wsLinkReconfigure(net);
   if (restart) requestRestart("Einstellungen");
   return snprintf(out, len, "{\"ok\":true,\"restart\":%s}", tf(restart));
@@ -148,6 +174,62 @@ void urlDecode(char* s) {
     } else *o++ = *p;
   }
   *o = 0;
+}
+
+// JSON-Text ab p (auf dem Anführungszeichen) lesen; Escapes werden nur übersprungen, nicht übersetzt (Befehle sind
+// ASCII ohne Escapes). Liefert die Stelle nach dem schließenden Anführungszeichen, nullptr = kaputt.
+static const char* wsStr(const char* p, const char* e, char* out, size_t outLen) {
+  size_t n = 0; bool fits = true;
+  for (p++; p < e; p++) {
+    if (*p == '\\') { if (++p >= e) return nullptr; fits = false; continue; }
+    if (*p == '"') { if (out && outLen) out[fits && n < outLen ? n : 0] = 0; return p + 1; }
+    if (out && fits) { if (n + 1 < outLen) out[n++] = *p; else fits = false; }
+  }
+  return nullptr;
+}
+
+bool wsCommand(const char* msg, size_t len, char* out, size_t outLen) {
+  if (!msg || !out || outLen < 2) return false;
+  out[0] = 0;
+  const char* p = msg; const char* e = msg + len;
+  auto ws = [&]() { while (p < e && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++; };
+  ws();
+  if (p < e && *p == '"') {                                   // ganze Nachricht ist ein JSON-Text
+    p = wsStr(p, e, out, outLen); if (!p) { out[0] = 0; return false; }
+    ws(); if (p != e) { out[0] = 0; return false; }
+    return out[0] != 0;
+  }
+  if (p >= e || *p != '{') return false;
+  char type[24] = "";
+  int depth = 0; bool wantKey = true;
+  while (p < e) {
+    char c = *p;
+    if (c == '"') {
+      if (depth == 1 && wantKey) {                            // Schlüssel auf oberster Ebene
+        char key[8];
+        p = wsStr(p, e, key, sizeof(key)); if (!p) break;
+        ws(); if (p >= e || *p != ':') break;
+        p++; ws();
+        bool isCmd = !strcmp(key, "cmd"), isType = !strcmp(key, "type");
+        if ((isCmd || isType) && p < e && *p == '"') {
+          char v[24];
+          p = wsStr(p, e, v, sizeof(v)); if (!p) break;
+          if (isCmd) { strncpy(out, v, outLen - 1); out[outLen - 1] = 0; return out[0] != 0; }
+          strncpy(type, v, sizeof(type) - 1); type[sizeof(type) - 1] = 0;
+        }
+        wantKey = false;
+        continue;
+      }
+      p = wsStr(p, e, nullptr, 0); if (!p) break;            // Wert oder tiefer liegender Text
+      continue;
+    }
+    if (c == '{' || c == '[') depth++;
+    else if (c == '}' || c == ']') { if (--depth == 0) break; }
+    else if (c == ',' && depth == 1) wantKey = true;
+    p++;
+  }
+  if (type[0]) { strncpy(out, type, outLen - 1); out[outLen - 1] = 0; return true; }
+  return false;
 }
 
 size_t apiApplySettings(const char* enc, char* out, size_t len) {

@@ -861,6 +861,39 @@ def aufnahme_beendet_laufende_kurzaufnahme():
     check(k["rec"] == 0 and 1.5 <= k["secs"] <= 2.6, f"Kurzaufnahme: {k}", b)
     check(r["rec"] == 9 and r["part"] == 1 and 3.5 <= r["secs"] <= 4.6, f"Aufnahme: {r}", b)
 
+@scenario
+def server_befehle_nur_aus_dem_feld_cmd():
+    # Früher startete jede Server-Nachricht mit "start" irgendwo darin eine Aufnahme. Jetzt zählt nur "cmd" (sonst "type").
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0", "cfg/ws_en": "1", "cfg/ws_url": "ws://10.0.0.2:8765/audio"})
+    lure = ['{"type":"log","msg":"start"}', '{"note":"\\"start\\""}', '{"data":{"cmd":"start"}}', '["start"]', 'start', '{"cmd":"starten"}']
+    cmds = "5000:@cmd rec_off|" + "|".join(f"{6000 + 300 * i}:WSRX {m}" for i, m in enumerate(lure))   # Wecken per Tipp nimmt auf
+    cmds += '|8500:@status|9000:WSRX {"cmd":"start","by":"empfaenger.py"}|10000:@status|10500:WSRX {"type":"stop"}|11500:@status' \
+            '|12000:WSRX "start"|13000:@status|13500:WSRX { "x": [1, {"cmd":"no"}], "cmd" : "status" }|14500:WSRX {"cmd":"stop"}|15500:@status'
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=16500, cmds=cmds)
+    rec = [s["rec"] for s in b.replies["status"]]
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    check(rec == [False, True, False, True, False], f"Aufnahme an/aus: {rec} (erwartet aus, an, aus, an, aus)", b)
+    tx = [json.loads(t) for t in re.findall(r"^@wstx (.*)$", b.out, re.M)]
+    check([t["rec"] for t in tx if t.get("type") == "status"] == [True], f"auf \"status\" keine (oder zu viele) Antworten an den Server: {tx}", b)
+
+@scenario
+def einstellungen_web_und_usb_gleichzeitig():
+    # Web speichert gerade (langsamer Flash), USB schickt einen ungültigen Wert: das Zurückrollen von USB darf die
+    # Änderung vom Web nicht mitnehmen (früher teilten sich beide eine Sicherungskopie). Danach geht USB wieder normal.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("nvs_slow", run_ms=9000, cmds="3000:HTTP POST /api/settings?name=Web&wifi_on=1 hdr|3100:@set tap=99"
+                                         "|3200:HTTP POST /api/settings?tz=CET-1 hdr|5000:@settings|5500:@set led=40|6000:@settings")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    http = b.replies["http"]
+    check(len(http) == 2 and all(json.loads(h["body"])["ok"] for h in http), f"Web-Antworten: {http}", b)
+    s1, s2 = b.replies["set"]
+    check(not s1["ok"] and s1.get("key") == "tap", f"ungültiger Wert über USB nicht abgelehnt: {s1}", b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Web" and c["tz"] == "CET-1" and c["tap"] != 99, f"Web-Änderung zurückgerollt: {c}", b)
+    check(s2["ok"] and b.replies["settings"][1]["led"] == 40 and b.replies["settings"][1]["name"] == "Web", f"danach: {s2} {b.replies['settings'][1]}", b)
+    b = d.boot("", cmds="1000:@settings")
+    check(b.replies["settings"][0]["name"] == "Web" and b.replies["settings"][0]["tz"] == "CET-1", "nach Neustart nicht gespeichert", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:
