@@ -22,11 +22,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet numpy playwright websockets      # Chrome is already on the runner
-      - name: Regenerate the UI files (and check they were committed)
-        run: |
-          python3 tools/build_ui.py
-          git diff --exit-code -- MicArray/web_ui.h webtool empfaenger/einstellungen.html empfaenger/qr.js \
-            || { echo "::error::Generated UI files are out of date: run python3 tools/build_ui.py and commit"; exit 1; }
+      - name: Generated UI files match web/ui.html (compares content, not gzip bytes)
+        run: python3 tools/build_ui.py --check
+      - name: Regenerate the UI files
+        run: python3 tools/build_ui.py
       - name: Unit tests, boot simulation and receiver
         run: sh test/run_all.sh
       - name: Web tool in Chrome (computer and phone)
