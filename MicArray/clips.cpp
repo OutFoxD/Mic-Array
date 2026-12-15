@@ -409,9 +409,7 @@ static void clipTask(void*) {
     // ein ganzer Block liegt bereit – oder der Rest bis zum Ende/Stopp (sonst bliebe der letzte, kurze Block ewig liegen)
     if (pos < limit && (upTo >= pos + SPB || (upTo > pos && (upTo == limit || manualStop)))) {
       uint32_t n = (uint32_t)(upTo - pos < (uint64_t)SPB ? upTo - pos : SPB);
-      uint64_t before = pos;
-      uint32_t got = gLog.read(pos, in, n);
-      if (pos - before > got) dlog("# Kurzaufnahme: %lu Frames übersprungen (Flash zu langsam)\n", (unsigned long)(pos - before - got));
+      uint32_t got = gLog.read(pos, in, n, AR_FLASH);
       for (uint32_t i = got; i < (uint32_t)SPB; i++)  // letzten Block mit dem letzten Wert auffüllen
         for (int c = 0; c < NUM_CH; c++) in[i * NUM_CH + c] = got ? in[(got - 1) * NUM_CH + c] : 0;
       encodeBlock(st, in, blk);

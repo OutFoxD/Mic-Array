@@ -56,6 +56,12 @@ const char* wifiReasonText(uint16_t r, char* buf, size_t n) {
 
 static long secsSince(uint32_t ms) { return (long)((millis() - ms) / 1000); }
 
+static float skipSecs() {                     // übersprungenes Audio, alle Ausgänge zusammen (Diagnose: je Ausgang)
+  uint64_t f = 0;
+  for (int r = 0; r < AR_COUNT; r++) f += G.audioSkip[r];
+  return f / (float)SAMPLE_RATE;
+}
+
 size_t apiStatus(char* out, size_t len) {
   char name[100], ssid[80], saved[80], url[260], file[110], src[40], rtxt[60], rj[80];
   jstr(saved, sizeof(saved), S.wifiSsid);
@@ -79,7 +85,7 @@ size_t apiStatus(char* out, size_t len) {
     "\"channel\":%u,\"bssid\":\"%s\",\"gw\":\"%s\",\"since_s\":%ld,\"tries\":%u,\"reason\":%u,\"reason_text\":%s,\"down_s\":%ld},"
     "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
     "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu,\"rec\":%lu},"
-    "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
+    "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,\"skip_s\":%.1f,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
     deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)(healthOk(M_BATT) ? G.battMv : 0),   // ohne brauchbare Messung: 0
     tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
@@ -93,7 +99,7 @@ size_t apiStatus(char* out, size_t len) {
     wl.wasDown ? secsSince(wl.downMs) : -1L,
     tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
     tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb, (unsigned long)ci.recId,
-    tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream),
+    tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream), skipSecs(),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }
 
@@ -440,6 +446,18 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
   if (v.a.running && (v.a.overruns[0] || v.a.overruns[1]))
     hint(v, "Audio: %lu Blöcke à 20 ms verloren (Audio-Task kam nicht hinterher). Öfter? I2S_DMA_BLOCKS in config.h erhöhen.",
          (unsigned long)(v.a.overruns[0] > v.a.overruns[1] ? v.a.overruns[0] : v.a.overruns[1]));
+  {                                                    // ein Ausgang kam nicht hinterher: seine Aufnahme hat Lücken
+    static const char* const NM[AR_COUNT] = {"SD-Karte", "Server", "USB", "Bluetooth", "Gerät"};
+    char t[140]; size_t k = 0; t[0] = 0;
+    for (int r = 0; r < AR_COUNT; r++) {
+      uint32_t f = G.audioSkip[r];
+      if (f && k < sizeof(t)) {
+        int w = snprintf(t + k, sizeof(t) - k, "%s%s %.0f s", k ? ", " : "", NM[r], f / (float)SAMPLE_RATE + 0.49f);
+        if (w > 0) k += (size_t)w;
+      }
+    }
+    if (k) hint(v, "Lücken in der Aufnahme – übersprungen: %s. Dieser Ausgang kam nicht hinterher (WLAN weg, Karte zu langsam?).", t);
+  }
   if (healthState(M_BLE) == ModState::Failed) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
   if (healthState(M_WIFI) == ModState::Failed) hint(v, "WLAN: %s – das Gerät läuft ohne WLAN.", healthNote(M_WIFI));
   {
@@ -584,6 +602,9 @@ size_t apiDiag(char* out, size_t len, bool full) {
       wl.up ? (int)wl.ap.rssi : 0,
       healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
       healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
+  add("\"skips\":{\"sd\":%.1f,\"ws\":%.1f,\"usb\":%.1f,\"ble\":%.1f,\"flash\":%.1f},",   // übersprungene Sekunden je Ausgang
+      G.audioSkip[AR_SD] / (float)SAMPLE_RATE, G.audioSkip[AR_WS] / (float)SAMPLE_RATE, G.audioSkip[AR_USB] / (float)SAMPLE_RATE,
+      G.audioSkip[AR_BLE] / (float)SAMPLE_RATE, G.audioSkip[AR_FLASH] / (float)SAMPLE_RATE);
   add("\"stacks\":[");
   {
     int k = 0;

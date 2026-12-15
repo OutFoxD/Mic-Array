@@ -1,4 +1,4 @@
-Status: läuft (15 Dec 2026, 17:05 – new chat 2 in thread „Offene Punkte aus Handover weiterführen“: review items 9, 8, 7, 5)
+Status: fertig (15 Dec 2026, 17:45 – review items 9, 8, 7, 5 done on `claude/project-thread-1n76qb`; item 6 waits for a device number)
 
 # Status chat 2 (firmware, branch `fw-2.6`)
 
@@ -201,3 +201,36 @@ Checked against `fw-2.6` (987ff05) on 15 Dec, 16:55. All five are still in the c
 Order I would suggest: 9, 8, 7 (small, testable in the simulator), 5 (needs a status field → UI), 6 only after a device
 number. None of them is started – they change behaviour, so the user decides.
 
+
+## Review items 9, 8, 7, 5: done (user: "3c und danach die anderen punkte")
+
+Branch `claude/project-thread-1n76qb` (= `fw-2.6` + these). Not tested on the board; CI compiles the firmware.
+
+| # | What changed | Where | Scenario |
+|---|---|---|---|
+| 9 | Server → device commands only from the top-level `"cmd"` field (else `"type"`), or a message that is just a JSON string (`"start"`). `{"type":"log","msg":"start"}`, nested `{"data":{"cmd":"start"}}`, `["start"]`, bare `start` no longer do anything. `empfaenger.py` sends `{"cmd":"start"}` – unchanged. | `wsCommand()` in `api.cpp`, `link_ws.cpp` | `server_befehle_nur_aus_dem_feld_cmd`; unit tests in `diag_test.cpp` |
+| 8 | Settings changes lock: the first `apiSetOne` of a task takes a mutex (wait ≤ 2 s), `apiFinishSettings` gives it back after saving. A failing change from USB no longer rolls back a parallel web change. If the lock doesn't come: `{"ok":false,"error":"Einstellungen werden gerade woanders geändert – nochmal versuchen"}` (no `key`). | `api.cpp`, `apiBegin()` in `setup()` | `einstellungen_web_und_usb_gleichzeitig` (new `SIM_FAIL` key `nvs_slow`: every NVS write 30 ms). Mutation-checked: old shared backup → fails |
+| 7 | A clean sleep (button, silence, low battery, server `sleep`) after ≥ 2 min uptime resets the crash counter. Blocked parts stay blocked (unchanged). | `healthCleanSleep()` in `health.cpp`, called in `shutdownAndSleep()` | `absturzzaehler_nach_sauberem_schlafen_zurueck` |
+| 5 | Every reader of the audio ring buffer counts the frames it skips when it falls > 45 s behind, per output: SD, server, USB, Bluetooth, device flash. Log line once per jump (`# Audio: Server kam nicht hinterher – 12.3 s übersprungen (Lücke in der Aufnahme)`), the old clip-only log line is gone. | `AudioLog::read(…, AudioReader who)`, `G.audioSkip[]` (`shared.h`), `api.cpp` | `audio_uebersprungen_wird_gemeldet` (`ffat_slow:200`) |
+
+**New JSON for the UI (chat 1):**
+- `status.skip_s` – seconds of audio skipped since boot, all outputs together (0 normally).
+- `diag.skips` – `{"sd":0.0,"ws":0.0,"usb":0.0,"ble":0.0,"flash":0.0}` seconds per output.
+- Diagnose hint (also `DIAG` text): „Lücken in der Aufnahme – übersprungen: Server 12 s, Gerät 3 s. Dieser Ausgang kam nicht
+  hinterher (WLAN weg, Karte zu langsam?).“
+- Suggestion for the status page: when `skip_s > 0`, a warn line „Aufnahme hat Lücken (x s) – Diagnose“ (`data-goto="diag"`).
+
+**For README (chat 1):** Interfaces: WebSocket server → device is `{"cmd":"start"|"stop"|"sleep"|"identify"|"status"}` (or
+`"type"`, or a bare JSON string); `status.skip_s`, `diag.skips`. Guard: "3 crashes without 10 min stable running or a clean
+sleep after ≥ 2 min in between". Tests: 62 scenarios, `nvs_slow`, `WSRX <text>` in `SIM_CMDS` (`@wstx` = what the device sent).
+Changelog suggestions: „Server-Befehle werden genau gelesen: nur noch `{"cmd":"start"}` startet eine Aufnahme, nicht jede
+Nachricht mit „start“ darin.“ – „Einstellungen gleichzeitig über WLAN und USB ändern: keine Seite macht die andere mehr
+rückgängig.“ – „Seltene Abstürze an verschiedenen Tagen führen nicht mehr in den Sicherheitsmodus.“ – „Fällt ein Ausgang
+(Server, SD, …) über 45 s zurück, meldet die Diagnose die Lücke.“
+
+**Item 6** (calibration written during the recording) is still open on purpose: first a long recording on the board, then
+look at `diag` overruns (`Blöcke verloren`). Since T2a the flash is written during every recording anyway.
+
+Run before this push: `sh test/run_all.sh` → **62** scenarios, unit tests, receiver: 0 Fehler. The two new timing-sensitive
+scenarios (`server_befehle…`, `einstellungen_web…`) were then slowed down (one core failed them) and pass twice with
+`taskset -c 0` and once normally. `test/webserial/run.py` not run: no UI change.

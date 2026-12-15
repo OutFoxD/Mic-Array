@@ -288,7 +288,7 @@ static void netTask(void*) {
         announcedRec = true;
       }
       uint32_t n; int burst = 0;
-      while (burst++ < 10 && (n = gLog.read(pos, pcm, frames)) > 0) {
+      while (burst++ < 10 && (n = gLog.read(pos, pcm, frames, AR_WS)) > 0) {
         fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 0);
         if (!ws.sendBIN(pkt, sizeof(PacketHeader) + n * NUM_CH * 2)) break;
         if (n < frames) break;
@@ -307,7 +307,7 @@ static void netTask(void*) {
       uint32_t n;
       while (pos < G.recStopFrame) {
         uint32_t want = (uint32_t)std::min<uint64_t>(frames, G.recStopFrame - pos);
-        if ((n = gLog.read(pos, pcm, want)) == 0) break;
+        if ((n = gLog.read(pos, pcm, want, AR_WS)) == 0) break;
         fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 0);
         if (!ws.sendBIN(pkt, sizeof(PacketHeader) + n * NUM_CH * 2)) break;
       }
