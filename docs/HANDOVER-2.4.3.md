@@ -4,6 +4,25 @@ Branch **`bt-off-memory`**, based on `main` at 2.4.2 (`45771d4`). **Not merged.*
 The branch now holds two versions: **2.4.3** (Bluetooth/RAM, first part of this note) and **2.4.4** (security + receiver,
 see "2.4.4" further down). The firmware on the branch is 2.4.4.
 
+## Start here (state on 15 Dec 2026, 11:50)
+
+- **Code:** branch `bt-off-memory` (this file is only on that branch, not on `main`). Firmware 2.4.4.
+- **CI:** green – tests and ESP32-S3 build pass (run 49519561673, commit `6f82cb5`). Firmware files are in the run's
+  artifact **MicArray-firmware** (kept until 15 Mar 2027):
+  <https://github.com/OutFoxD/Mic-Array/actions/runs/49519561673>. Newer commits on the branch have their own runs.
+- **Not yet on the device.** Nothing in 2.4.3/2.4.4 has run on real hardware. Next step is the device test
+  ("Test on the device" and "Device test for 2.4.4" below).
+- **How to flash this branch:** the public web tool (protofox.at/micarray) installs `main`, not this branch. Instead:
+  - USB: `esptool.py --chip esp32s3 --port <port> write_flash 0x10000 MicArray.ino.bin` (from the artifact; bootloader
+    and partitions are unchanged since 2.4.2, settings and calibration stay), or the four parts at 0x0 / 0x8000 /
+    0xE000 / 0x10000 for a clean install.
+  - Wi-Fi: device web interface → Firmware → `MicArray.ino.bin`.
+  - Or Arduino IDE / `arduino-cli` from the branch (see README "Build").
+- **Two changes the user will notice:** Bluetooth is off by default; the setup code changes once with 2.4.4 (read it with
+  `CODE` over USB or in the web tool, reprint the label).
+- **Open:** device test → merge into `main` → rebuild the public web tool from the Project-Portfolio repo. Review items
+  5–13 (table at the end) are still open; 5–9 are firmware-only and can be done without the device.
+
 ## Why
 
 On 2.4.2 the setup Wi-Fi ("MicArray-XXXX") appeared, but the phone failed at once with "Connection failure" and never
