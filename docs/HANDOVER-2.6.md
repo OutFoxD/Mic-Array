@@ -1,4 +1,4 @@
-Status: läuft (15 Dec 2026, 17:30 – UI 2.6 done and merged with review items 9, 8, 7, 5 on `claude/project-thread-6m4wd9`, version 2.6.0, PR to `main` open; waiting for the user's go to merge and release)
+Status: fertig (15 Dec 2026, 18:10 – 2.6.0 merged to `main` (PR 1, `57ecfcc`) and live on protofox.at (Project-Portfolio `3d9850d`); item 6 waits for a device number)
 
 # Handover 2.6 – two chats in parallel
 
@@ -40,6 +40,14 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
   its WAV `aufnahme_<rec>.wav`; while a recording runs and has no finished part yet, the list shows „Aufnahme n läuft – der
   erste Teil erscheint nach 30 s“; 🗑 of the running group is disabled; forgetting the connected device disconnects it
   like „Trennen“ (no auto-connect to another one); „Speichert in:“ shows the planned destinations while not recording.
+
+- **15 Dec, 18:10:** user: „push beides live“. CI green on the PR (test + build), merged to `main` as `57ecfcc`;
+  Project-Portfolio `_micarray/` updated from it (`2c00692`, README heading v2.6 – its German README has no 2.6 details
+  yet), its workflow's browser job first failed (it only ran the two simulator scenarios that write `diag_*.json`;
+  the 2.6 tests also read `status_wlan_*.json`) – `micarray.yml` now also runs `wlan_verbindungsinfo` (`e23530f`), then
+  tests, compile and publish passed: firmware 2.6.0 live (`3d9850d`). New browser tests that read simulator samples
+  need their scenario in that list too. Next on the board: install 2.6.0, check the
+  Wi-Fi card, a recording in the tab „Aufnahmen“, and for item 6 the `diag` overruns after a long recording.
 
 ### UI plan for the new chat 1 (read with `docs/STATUS-CHAT2.md` for the JSON)
 
