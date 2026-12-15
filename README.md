@@ -3,7 +3,8 @@
 A battery-powered 4-microphone "puck" for meeting rooms. An ESP32-S3 records 4 synchronised channels
 (16 kHz, 16 bit) and sends them over Wi-Fi (WebSocket), USB or Bluetooth LE to a receiver, which writes
 4-channel WAV files for transcription and direction finding. Double-tap starts a recording, a clap calibrates
-the array, and the device sleeps when the room is quiet.
+the array, and the device sleeps when the room is quiet. An optional touch pad under the lid does the same as the
+double-tap and also works without the accelerometer.
 
 - **Web tool** (install firmware, settings, diagnostics over USB, from a computer or Android phone):
   <https://protofox.at/micarray>
@@ -35,7 +36,8 @@ the array, and the device sleeps when the room is quiet.
 | YD-ESP32-S3 N16R8 | 16 MB flash, 8 MB octal PSRAM. Two USB-C ports: the ESP's own port (USB serial/JTAG) and a COM port (CH343) |
 | 4 × INMP441 (or MS3625) | I²S MEMS mics on a 50 mm-radius square at 45°, 135°, 225°, 315° |
 | BMI160 | Accelerometer in the lid: double-tap, motion, "upside down" gesture, wake-up from deep sleep |
-| 3 × WS2812 | Status LEDs ON (blue) / REC (red) / CLOUD (green), plus the board's RGB LED |
+| 3 × WS2812 | Status LEDs: blue = Wi-Fi (on: connected, flash every 2 s: searching, blinking: setup Wi-Fi open) / red = recording / green = server, plus the board's RGB LED |
+| Copper foil, ~20 × 20 mm (optional) | Touch pad inside the lid on GPIO14: tap, hold, wake. No parts, the ESP measures the capacitance through the plastic |
 | 2 × 18650 in parallel + TP4056 module | Charger with DW01/8205 protection. TP4056 OUT+ → ESP `5Vin` → diode → 5 V net → on-board LDO (3.3 V). No extra regulator |
 
 ### Pins (`MicArray/pins.h`)
@@ -50,6 +52,8 @@ the array, and the device sleeps when the room is quiet.
 | 10 | BMI160 INT1 (RTC GPIO, wakes from deep sleep) |
 | 17 | WS2812 data |
 | 48 | On-board RGB LED |
+| 14 | Touch pad (touch channel 14, wakes from deep sleep) |
+| 0 | BOOT button on the board (short / hold, while awake) |
 | 1 | Battery voltage / 2 (divider R4/R5, ADC) |
 | 2 | Charger present: TP4056 IN+ / 2 (divider R2/R3, RTC GPIO, wakes from deep sleep) |
 | 39–42 | optional microSD (off by default: `SD_ENABLE 0`) |
@@ -108,7 +112,7 @@ reconnecting, the sender resumes 3 s before the break, and the receiver drops th
 
 | File | Responsibility |
 |---|---|
-| `MicArray.ino` | Startup order (with the startup guard), main loop: recording on/off, calibration, LEDs, double-tap, "upside down = setup Wi-Fi", battery checks, idle sleep, restart/bootloader requests. `dlog()` writes to both serial ports |
+| `MicArray.ino` | Startup order (with the startup guard), main loop: recording on/off, calibration, double-tap, touch/BOOT presses, "upside down = setup Wi-Fi", **setup Wi-Fi rules** (`setupApLoop`), battery and temperature checks, idle sleep, restart/bootloader requests. `dlog()` writes to both serial ports |
 | `config.h` | All tunables: sample rate, gain, high-pass, buffer length, calibration limits, voice-activity thresholds, idle time, tap threshold. `FW_VERSION` |
 | `pins.h` | Pin map (table above) |
 | `shared.h` | `SharedState G` (flags shared between tasks), `request…()` functions the tasks use to ask the main loop for something, `PacketHeader` |
@@ -116,12 +120,13 @@ reconnecting, the sender resumes 3 s before the break, and the receiver drops th
 | `audio.*` | I2S setup (slave first, then master), `captureTask`, `AudioLog` ring buffer, level/VAD, `AudioDiag` (RMS, peak, DC, zero fraction, stuck, clipping, inter-mic correlation per 250 ms window) |
 | `calib.*` | Clap calibration: finds the I2S0↔I2S1 offset (in samples) and per-mic level trims from one clap above the centre. Rejects off-centre or quiet claps; stores the result in NVS |
 | `imu_bmi160.*` | BMI160 over I²C: double-tap and motion interrupts, deep-sleep wake on INT1, orientation (sensor sits upside down in the lid: `IMU_IN_LID`), probe and I²C scan for diagnostics. One bus lock around every transfer, because the main loop and the USB/Wi-Fi tasks use the sensor at the same time; waits at most 100 ms. All functions do nothing if the sensor is missing |
-| `leds.*` | 3 status LEDs + board LED in their own task (pulsing REC, setup-blink, identify flash, LED test) |
-| `power.*` | Wake reason, USB host detection, battery ADC with **plausibility probe** (a short internal pull-down tells a connected divider from an open pin), deep sleep with wake on charger plug-in and (only if the BMI160 works) double-tap |
+| `leds.*` | 3 status LEDs + board LED in their own task (blue = Wi-Fi state, pulsing REC, identify flash, LED test); `ledsBlueMode()` tells the diagnostics what blue shows |
+| `sensors.*` | The ESP's own sensors: **touch pad** (baseline tracking, threshold in % of the baseline, tap / hold / stuck detection, deep-sleep wake with false-wake limit), **BOOT button** (same gestures, ignored while stuck), **chip temperature** |
+| `power.*` | Wake reason, USB host detection, battery ADC with **plausibility probe** (a short internal pull-down tells a connected divider from an open pin), deep sleep with wake on charger plug-in, double-tap (only if the BMI160 works) and touch (only if the pad was touched before) |
 | `settings.*` | `Settings S` in NVS (`Preferences`): load, save, set one key from text, JSON, factory reset |
 | `api.*` | Everything the interfaces have in common: status / info / settings JSON, commands, Wi-Fi scan, **diagnostics** (`apiDiag` JSON and `apiDiagText`) with hints in plain German |
 | `link_usb.*` | Line protocol on both serial ports (see API); `STREAM ON` sends binary audio packets on the ESP's own port |
-| `link_ws.*` | `netTask`: setup access point, station, mDNS, OTA, web server, WebSocket client that sends the recording. Applies changed Wi-Fi / server / time-zone settings live |
+| `link_ws.*` | `netTask`: setup access point, station, mDNS, OTA, web server, WebSocket client that sends the recording. Applies changed Wi-Fi / server / time-zone settings live. While the setup Wi-Fi is open it searches the saved network only every 30 s and never while a phone is connected (searching hops channels and breaks the phone's connection) |
 | `link_ble.*` | BLE GATT service (NimBLE): ADPCM-compressed audio notifications, command and status characteristics |
 | `adpcm.h` | IMA-ADPCM encoder (4:1) for Bluetooth |
 | `storage.*` | Optional WAV recording to microSD |
@@ -132,15 +137,16 @@ reconnecting, the sender resumes 3 s before the break, and the receiver drops th
 Before a part starts (`healthEnter`), the firmware notes in RTC memory that it is starting; afterwards
 (`healthLeave`) it records the result: `ok`, `fehlt` (missing), `Fehler` (failed), `ungeprüft` (running, but
 nothing reports back, e.g. WS2812), `gesperrt` (blocked), `aus` (off). The guarded parts are the settings store, I²S/mics, BMI160,
-LEDs, Bluetooth, Wi-Fi (in `netTask`) and the battery ADC.
+LEDs, Bluetooth, Wi-Fi (in `netTask`), the battery ADC, the touch pad, the BOOT button and the temperature sensor.
 
 - A crash, watchdog reset (the loop watchdog is on: anything stuck for 5 s) or brownout **while a part is
   starting** → that part is skipped on the next boot. After a brownout, Wi-Fi and Bluetooth also stay off
   once, even if the RTC memory was lost.
 - 3 crashes without 10 min of stable running in between → **safe mode**: only USB/COM, settings and diagnostics.
 - Cleared by power-off, the RESET button, new firmware (the guard is tied to the ELF SHA256) or `GUARD_CLEAR`.
-- Missing parts don't stop the device. Without the BMI160 it never goes to sleep, because nothing could wake
-  it. A low battery only shuts it down if the reading is usable and low 3 times in a row. The setting
+- Missing parts don't stop the device. Without the BMI160 and without a touch pad that has been touched at least once,
+  it never goes to sleep, because nothing could wake it. A touch pad that wakes the device 3 times in a row without a
+  finger stops waking it until it is touched again. A low battery only shuts it down if the reading is usable and low 3 times in a row. The setting
   *bench* ("Prüfplatz") disables sleeping and battery shutdown.
 
 ### Audio format
@@ -176,7 +182,8 @@ Channel n = Mic n at 45° + (n−1)·90°, 50 mm from the centre; the arrow on t
 `restart`, `setup_on`, `setup_off`, `bootloader`, `guard_clear`, `factory`.
 
 **Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble`, `sd`,
-`cal`, `rec_on_usb`, `idle_min`, `tap`, `led`, `onboard_led`, `onboard_bright`, `tz`, `admin_pass`, `bench`.
+`cal`, `rec_on_usb`, `idle_min`, `tap`, `touch` (threshold in %, 0 = off), `led`, `onboard_led`, `onboard_bright`, `tz`,
+`admin_pass`, `bench`.
 All of them take effect immediately; only switching Bluetooth on/off restarts the device.
 
 **WebSocket** (device → server, `ws_url`, optional `Authorization: Bearer <ws_token>`): text messages
@@ -186,11 +193,21 @@ calibration JSON. The binary messages are the audio packets. Server → device: 
 
 **BLE**: service `8e7f0001-4d41-4b45-9b51-4d4943415252`, audio notify `…0002`, commands `…0003`, status `…0004`.
 
+### Setup Wi-Fi ("Einrichtungs-WLAN")
+
+Open when no Wi-Fi is saved; for 5 min after power-on (not after waking from sleep); when the saved Wi-Fi has been
+unreachable for 1 min; or by hand (web, `SETUP`, upside down 3 s, touch pad / BOOT held 3 s). Opened by hand it closes
+15 min after the last use; opened automatically it closes once the reason is gone and nobody has used it for 2 min.
+Closed by hand it stays closed until the Wi-Fi has connected again. Timings are in `config.h` (`SETUP_*`, `WIFI_FALLBACK_S`,
+`STA_RETRY_AP_S`).
+
 ### Diagnostics
 
 `@diag` / `/api/diag` returns component states (with the mic summary "x of 4 ok"), the startup guard, per-mic
 level, DC, zero fraction, stuck and clipping, I²S bus health, inter-mic correlation, the BMI160 probe, an
-optional I²C scan, the LED test state, power readings and system info. It also lists hints that point to the
+optional I²C scan, touch pad values (raw, baseline, change in %), BOOT button, chip temperature, the LED test state
+and what blue currently shows, power readings, Wi-Fi state (connected / searching / setup Wi-Fi with client count)
+and system info. It also lists hints that point to the
 likely cause, for example "bridge GPIO4↔15 missing", "L/R pin on the wrong side", "data line swapped",
 "BMI160 at 0x69: SAO high", or "battery sense line open". The UI's *Diagnose* tab and the `DIAG` command show the same data.
 
@@ -246,10 +263,13 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
   fewer than 90 % succeed)
 - **Boot simulator** (`test/hostsim/`): `sim.cpp` plus functional replacements for the Arduino core,
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
-  memory. The **whole firmware** runs on the PC under AddressSanitizer and UBSan, 50–400× faster than real
-  time. `run.py` runs 24 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  memory, touch, the BOOT pin, the temperature sensor and Wi-Fi (networks that come and go, a phone on the setup
+  Wi-Fi, a "driver" that keeps searching like the real one). The **whole firmware** runs on the PC under AddressSanitizer
+  and UBSan, 50–400× faster than real time. `run.py` runs 34 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
-  battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), and valid JSON from every interface in every state. Firmware 2.2 fails it with
+  battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), setup Wi-Fi rules
+  and the blue LED, no Wi-Fi search while a phone is on the setup Wi-Fi, touch (tap, hold, wet lid, wake, false wakes,
+  touch as the only wake source), BOOT button (incl. stuck), temperature, and valid JSON from every interface in every state. Firmware 2.2 fails it with
   the same Bluetooth crash that caused a reboot loop on the real device.
 - **Browser tests** (`test/webserial/`): Playwright drives Chrome against a simulated device
   (`fake_port.js`, as a Web Serial port or a WebUSB device) and a stand-in for ESP Web Tools
@@ -272,6 +292,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.4.0 | Touch pad (GPIO14), BOOT button, chip temperature; setup Wi-Fi opens by itself after power-on and when the saved Wi-Fi is gone, without breaking phone connections; blue LED shows Wi-Fi |
 | 2.3.3 | Settings apply instantly; component states from what the parts deliver (mics), LEDs "unchecked"; I²C bus lock (diagnostics could read the main loop's sensor data) |
 | 2.3.2 | Phone USB connection with time-limited steps and a visible step log |
 | 2.3.1 | Web tool works the same on Android phones (WebUSB) and computers; auto-connect |
