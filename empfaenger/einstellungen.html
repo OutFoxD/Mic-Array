@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MicArray</title>
+<!--SITE_HEAD-->
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2330;--mut:#6b7280;--line:#e3e6eb;--acc:#2563eb;--red:#dc2626;--grn:#16a34a;--blu:#2563eb;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1f24;--ink:#e8eaed;--mut:#9aa1ab;--line:#2c323a;--acc:#5b8cff}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:auto}
+.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top small{color:var(--mut);font-weight:400}
+.leds{display:flex;gap:6px}
+.led{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.03em}
+.led i{width:10px;height:10px;border-radius:50%;background:var(--line);display:inline-block}
+.led.on i{box-shadow:0 0 6px currentColor}
+.led.b.on{color:var(--blu)}.led.b.on i{background:var(--blu)}
+.led.r.on{color:var(--red)}.led.r.on i{background:var(--red)}
+.led.g.on{color:var(--grn)}.led.g.on i{background:var(--grn)}
+.led.r.pulse i{animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
+nav{display:flex;gap:4px;max-width:760px;margin:8px auto 0;overflow-x:auto}
+nav button{flex:1 1 auto;border:0;background:none;padding:8px 6px;font-size:14px;border-radius:8px;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}
+nav button.act{background:var(--bg);color:var(--ink)}
+main{max-width:760px;margin:auto;padding:14px 12px 90px}
+main.wait section{display:none!important}
+#flashCard.compact ol{display:none}
+html{scroll-padding-top:130px}   /* Felder nicht unter dem festen Kopf verstecken (Handy-Tastatur, Sprünge) */
+.tick{color:var(--grn);font-size:12px;font-weight:700;margin-left:6px;transition:opacity .6s}
+#serLog{margin-top:10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--mut);white-space:pre-wrap;word-break:break-word}
+#serLog .bad{color:var(--red)}
+nav.off{opacity:.45;pointer-events:none}
+nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+@media (max-width:420px){nav button{padding:8px 4px;font-size:13px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span:first-child{color:var(--mut)}
+.row span:last-child{text-align:right;overflow-wrap:anywhere}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button.b{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;border-radius:9px;font:inherit;font-weight:600;cursor:pointer}
+button.b.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.b.rec{background:var(--red);border-color:var(--red);color:#fff}
+button.b.warn{color:var(--red)}
+button.b:disabled{opacity:.5}
+.big{font-size:17px;padding:12px 20px;flex:1}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:4px}
+.meter b{display:block;height:100%;width:0;background:var(--grn);transition:width .4s}
+label.f{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+label.f small{font-weight:400;color:var(--mut)}
+input[type=text],input[type=password],input[type=url],input[type=number],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+input[type=range]{width:100%}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.sw:first-of-type{border-top:0}
+.sw small{display:block;color:var(--mut)}
+.sw input{width:20px;height:20px;flex:none}
+.save{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px;display:none}
+.save div{max-width:760px;margin:auto;display:flex;gap:10px;align-items:center}
+.save span{flex:1;color:var(--mut);font-size:14px}
+.banner{background:#fff7e6;color:#7a4a00;border:1px solid #f3d39b;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+@media (prefers-color-scheme:dark){.banner{background:#2d2312;color:#f3d39b;border-color:#5a4520}}
+.nets{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.nets button{text-align:left;display:flex;justify-content:space-between}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:7px 4px;border-top:1px solid var(--line);vertical-align:middle}
+td.n{overflow-wrap:anywhere}
+td.a{white-space:nowrap;text-align:right}
+td.a a,td.a button{font-size:13px;padding:5px 9px}
+a.b{display:inline-block;text-decoration:none;border:1px solid var(--line);color:var(--ink);border-radius:9px;font-weight:600}
+.mut{color:var(--mut)}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;z-index:9}
+#toast.show{opacity:1}#toast.err{background:var(--red)}
+.hide{display:none!important}
+.label{border:2px dashed var(--line);border-radius:12px;padding:14px;display:flex;gap:14px;align-items:center}
+.label svg{width:130px;height:130px;flex:none;background:#fff;border-radius:6px}
+.label b{font-size:18px}
+pre#con{height:220px;overflow:auto;font-size:12px;background:var(--bg);padding:8px;border-radius:8px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+pre#con .tx{color:var(--acc)}pre#con .sys{color:var(--mut)}
+.mic{padding:8px 0;border-top:1px solid var(--line)}.mic:first-of-type{border-top:0}
+.mh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.mh .mut{font-size:13px;flex:1}
+.mbar{position:relative;height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0 3px}
+.mbar b{display:block;height:100%;width:0;background:var(--grn);transition:width .25s}
+.mbar i{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.55;left:0;transition:left .25s}
+.mn{font-size:12.5px}
+.st{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--line);white-space:nowrap}
+.st.ok{background:#dcfce7;color:#166534}.st.warn{background:#fef3c7;color:#92400e}.st.err{background:#fee2e2;color:#991b1b}
+@media (prefers-color-scheme:dark){.st.ok{background:#14532d;color:#bbf7d0}.st.warn{background:#4a3410;color:#fde68a}.st.err{background:#4c1414;color:#fecaca}}
+ul#hints{margin:0;padding-left:1.2em}ul#hints li{margin:4px 0}
+.banner.err{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+@media (prefers-color-scheme:dark){.banner.err{background:#3b1212;color:#fecaca;border-color:#7f1d1d}}
+.banner.ok{background:#dcfce7;color:#14532d;border-color:#86efac}
+@media (prefers-color-scheme:dark){.banner.ok{background:#12301d;color:#bbf7d0;border-color:#166534}}
+.prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.prog b{display:block;height:100%;width:0;background:var(--acc)}
+@media print{header,nav,.card:not(#labelCard),.save,#toast,.noprint{display:none!important}main{padding:0}#labelCard{border:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1 id="title">MicArray <small id="dev"></small></h1>
+    <div class="leds">
+      <span class="led b" id="lOn"><i></i>ON</span>
+      <span class="led r" id="lRec"><i></i>REC</span>
+      <span class="led g" id="lCloud"><i></i>CLOUD</span>
+    </div>
+  </div>
+  <nav id="tabs">
+    <button data-t="status" class="act">Status</button>
+    <button data-t="settings">Einstellungen</button>
+    <button data-t="files" class="hide">Aufnahmen</button>
+    <button data-t="system">System</button>
+    <button data-t="diag">Diagnose</button>
+  </nav>
+</header>
+
+<main>
+  <!-- Verbindung über USB (nur wenn die Seite nicht vom Gerät kommt) -->
+  <div class="card hide" id="serialCard">
+    <h2>Verbindung über USB</h2>
+    <p class="mut" style="margin-top:0" id="serHint">Gerät an der oberen USB-C-Buchse (DATEN) anstecken – am nackten Board die Buchse neben 5Vin/GND oder die COM-Buchse. Am Handy mit einem USB-C-Kabel (OTG). Schläft es, kurz doppeltippen. Ein schon einmal verbundenes Gerät verbindet sich von selbst. Geht in Chrome, Edge und Brave – am Computer und auf Android, ohne Treiber.</p>
+    <div class="btns"><button class="b pri" id="serBtn">Mit Gerät verbinden</button></div>
+    <div id="serLog" class="hide"></div>
+  </div>
+
+  <div id="fwTop"><div class="card hide" id="flashCard">
+    <h2>Firmware installieren / aktualisieren</h2>
+    <div id="fwRows"></div>
+    <ol style="margin:10px 0 10px;padding-left:1.2em">
+      <li>Gerät per USB anstecken – an der oberen Buchse (DATEN), am nackten Board an der Buchse neben 5Vin/GND oder an der COM-Buchse.</li>
+      <li><b>Installieren</b> tippen. Ist die Seite verbunden, nimmt der Installer genau dieses Gerät – kein zweites Auswahlfenster. Sonst einmal das Gerät wählen (z. B. „USB JTAG/serial debug unit“ oder „USB Single Serial“).</li>
+      <li>Der Bildschirm bleibt dabei an. Danach verbindet sich die Seite von selbst wieder und prüft, ob die neue Firmware wirklich läuft.</li>
+    </ol>
+    <div class="btns">
+      <span id="ewt" class="hide"><esp-web-install-button manifest="manifest.json">
+        <button slot="activate" class="b pri" id="instBtn">Installieren</button>
+        <span slot="unsupported" class="mut">Dieser Browser kann kein Web Serial – Chrome oder Edge nehmen.</span>
+        <span slot="not-allowed" class="mut">Flashen geht nur, wenn diese Seite über https läuft.</span>
+      </esp-web-install-button></span>
+    </div>
+    <div class="banner hide" id="fwCheck" style="margin:10px 0 0"></div>
+    <p class="mut hide" id="noFw" style="margin:10px 0 0">Hier liegt noch keine Firmware (Ordner firmware/) – siehe Anleitung zum Web-Tool.</p>
+  </div></div>
+
+  <div class="banner err hide" id="safeBanner"></div>
+  <div class="banner err hide" id="connBanner"></div>
+
+  <div class="banner hide" id="setupBanner">
+    <b>Einrichtung:</b> Trag unter <i>Einstellungen</i> dein WLAN und die Server-Adresse ein und speichere.
+    Danach startet das Gerät neu und ist im WLAN unter <b id="hostHint"></b> erreichbar (Benutzer <b>admin</b>,
+    Passwort = Einrichtungscode, solange du kein eigenes setzt).
+  </div>
+
+  <!-- ================= STATUS ================= -->
+  <section id="t-status">
+    <div class="card">
+      <div class="btns">
+        <button class="b big pri" id="recBtn">Aufnahme starten</button>
+        <button class="b" data-cmd="recal">Neu kalibrieren</button>
+        <button class="b" data-cmd="identify">Gerät finden</button>
+      </div>
+      <div style="margin-top:12px" class="mut">Pegel <span id="lvl">–</span></div>
+      <div class="meter"><b id="lvlBar"></b></div>
+      <p class="mut hide" id="calHint" style="margin:10px 0 0">Wartet auf den Kalibrier-Klatscher: einmal 30–50 cm über der Mitte klatschen.</p>
+    </div>
+    <div class="card"><h2>Gerät</h2><div id="sDev"></div></div>
+    <div class="card"><h2>Verbindungen</h2><div id="sNet"></div></div>
+    <div class="card"><h2>Kalibrierung</h2><div id="sCal"></div></div>
+  </section>
+
+  <!-- ================= EINSTELLUNGEN ================= -->
+  <section id="t-settings" class="hide">
+    <p class="mut" style="margin:0 0 10px">Änderungen gelten sofort. Texte werden übernommen, wenn du das Feld verlässt; WLAN und Passwort mit dem Knopf.</p>
+    <form id="form" autocomplete="off">
+      <div class="card"><h2>Gerät</h2>
+        <label class="f">Name <small>z. B. „Raum Donau – vorne“</small></label>
+        <input type="text" name="name" maxlength="39">
+      </div>
+      <div class="card"><h2>WLAN</h2>
+        <label class="f">Netzwerk (SSID)</label>
+        <input type="text" name="wifi_ssid" maxlength="32">
+        <div class="btns" style="margin-top:8px"><button type="button" class="b" id="scanBtn">Netze suchen</button></div>
+        <div class="nets" id="nets"></div>
+        <label class="f">Passwort <small id="wpHint"></small></label>
+        <input type="password" name="wifi_pass" maxlength="64" placeholder="">
+        <div class="btns" style="margin-top:10px"><button type="button" class="b pri" id="wifiBtn" disabled>WLAN übernehmen</button></div>
+      </div>
+      <div class="card"><h2>Server (WebSocket)</h2>
+        <div class="sw"><div>Audio an den Server senden<small>Rechner mit empfaenger.py ws oder dein Cloud-Dienst</small></div><input type="checkbox" name="ws_enable"></div>
+        <label class="f">Adresse <small>ws://… oder wss://…</small></label>
+        <input type="text" name="ws_url" maxlength="127" placeholder="ws://192.168.1.50:8765/audio">
+        <label class="f">Token <small>optional, geht als „Authorization: Bearer …“ mit</small></label>
+        <input type="text" name="ws_token" maxlength="64">
+      </div>
+      <div class="card"><h2>Aufnahme</h2>
+        <div class="sw"><div>Auf SD-Karte speichern</div><input type="checkbox" name="sd"></div>
+        <div class="sw"><div>Klatsch-Kalibrierung<small>bei der ersten Aufnahme nach dem Aufwachen</small></div><input type="checkbox" name="cal"></div>
+        <div class="sw"><div>Aufnahme beim Einstecken von USB starten</div><input type="checkbox" name="rec_on_usb"></div>
+        <div class="sw"><div>Bluetooth (BLE)<small>Audio an Handy/Rechner ohne WLAN</small></div><input type="checkbox" name="ble"></div>
+        <div class="sw"><div>Prüfplatz<small>nie schlafen und nie wegen leerem Akku abschalten – zum Testen ohne Akku oder Sensor</small></div><input type="checkbox" name="bench"></div>
+        <label class="f">Ausschalten nach <span id="idleV"></span> <small>Stille und keine Bewegung</small></label>
+        <input type="range" name="idle_min" min="0" max="60" step="1">
+      </div>
+      <div class="card"><h2>Bedienung</h2>
+        <label class="f">Doppeltipp <span id="tapV" class="mut"></span></label>
+        <input type="range" name="tap" min="4" max="20" step="1">
+        <label class="f">Helligkeit Status-LEDs <span id="ledV" class="mut"></span></label>
+        <input type="range" name="led" min="0" max="255" step="5">
+        <div class="sw"><div>Eingebaute LED des ESP-Boards<small>zum Ausprobieren ohne Gehäuse</small></div><input type="checkbox" name="onboard_led"></div>
+        <label class="f">Helligkeit Board-LED <span id="obV" class="mut"></span></label>
+        <input type="range" name="onboard_bright" min="0" max="255" step="5">
+      </div>
+      <div class="card"><h2>Zugang</h2>
+        <label class="f">Neues Admin-Passwort <small id="apHint"></small></label>
+        <input type="password" name="admin_pass" maxlength="32" placeholder="unverändert lassen">
+        <div class="btns" style="margin-top:10px"><button type="button" class="b" id="adminBtn" disabled>Passwort setzen</button></div>
+        <label class="f">Zeitzone <small>POSIX, für Dateinamen</small></label>
+        <input type="text" name="tz" maxlength="47">
+      </div>
+    </form>
+  </section>
+
+  <!-- ================= AUFNAHMEN ================= -->
+  <section id="t-files" class="hide">
+    <div class="card"><h2>Aufnahmen auf der SD-Karte</h2>
+      <p class="mut" id="filesInfo" style="margin-top:0"></p>
+      <table id="files"></table>
+    </div>
+  </section>
+
+  <!-- ================= SYSTEM ================= -->
+  <section id="t-system" class="hide">
+    <div id="fwSys"></div>
+    <div class="card" id="labelCard"><h2 class="noprint">Einrichtungs-Etikett</h2>
+      <div class="label">
+        <div id="qr"></div>
+        <div><b id="lbName">MicArray</b><br>
+          <span class="mut">WLAN</span> <span id="lbSsid"></span><br>
+          <span class="mut">Code</span> <b id="lbCode"></b><br>
+          <span class="mut">Adresse</span> 192.168.4.1<br>
+          <span class="mut" style="font-size:12px">Gerät 3 s auf den Kopf legen → Einrichtungs-WLAN</span></div>
+      </div>
+      <p class="mut noprint">QR-Code mit der Handy-Kamera scannen = mit dem Einrichtungs-WLAN verbinden. Ausdrucken und unter das Gerät kleben. Derselbe Inhalt passt auch auf einen NFC-Sticker (Eintrag „WLAN“).</p>
+      <div class="btns noprint"><button class="b" onclick="print()">Etikett drucken</button></div>
+    </div>
+    <div class="card"><h2>Einrichtungs-WLAN</h2>
+      <p class="mut" style="margin-top:0" id="apText"></p>
+      <div class="btns" style="margin:0 0 10px"><button class="b" id="copyCode">Code kopieren</button></div>
+      <div class="btns"><button class="b" data-cmd="setup_on">Öffnen</button><button class="b" data-cmd="setup_off">Schließen</button></div>
+    </div>
+    <div class="card" id="otaCard"><h2>Firmware-Update</h2>
+      <p class="mut" style="margin-top:0">Arduino IDE: <i>Sketch → Kompilierte Binärdatei exportieren</i>, dann die <b>MicArray.ino.bin</b> hier hochladen. Aktuell: <span id="fwV"></span></p>
+      <input type="file" id="fwFile" accept=".bin">
+      <div class="btns" style="margin-top:8px"><button class="b pri" id="fwBtn">Hochladen</button></div>
+      <div class="prog hide" id="fwProg"><b></b></div>
+    </div>
+    <div class="card"><h2>Gerät</h2>
+      <div class="btns">
+        <button class="b" data-cmd="restart">Neu starten</button>
+        <button class="b" data-cmd="sleep">Schlafen legen</button>
+        <button class="b warn" data-cmd="forget_cal" data-confirm="Gespeicherte Kalibrierung löschen? Bei der nächsten Aufnahme wird neu geklatscht.">Kalibrierung löschen</button>
+        <button class="b warn" data-cmd="factory" data-confirm="Alle Einstellungen (WLAN, Server, Passwort) zurücksetzen?">Werkseinstellungen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= DIAGNOSE ================= -->
+  <section id="t-diag" class="hide">
+    <div class="card" id="connCard"><h2>Verbindung</h2><div id="connRows"></div></div>
+    <div class="card"><h2>Mikrofone</h2>
+      <p class="mut" style="margin-top:0">Mit dem Finger leicht über ein Mikro streichen oder draufpusten: Sein Balken muss springen. So prüfst du auch die Reihenfolge (Mic 1 = 45°, dann gegen den Uhrzeigersinn).</p>
+      <div id="mics"><span class="mut">Warte auf Messwerte …</span></div>
+    </div>
+    <div class="card hide" id="hintCard"><h2>Hinweise</h2><ul id="hints"></ul></div>
+    <div class="card"><h2>Bauteile</h2><div id="parts"></div>
+      <div class="btns" style="margin-top:10px"><button class="b" id="ledTestBtn">LED-Test</button><button class="b" id="fullBtn">I²C-Bus absuchen</button>
+        <button class="b hide" id="guardBtn" data-cmd="guard_clear" data-confirm="Gesperrte Bauteile freigeben und neu starten? Stürzt es wieder ab, sperrt der Startwächter sie erneut.">Gesperrte Bauteile freigeben</button></div>
+      <p class="mut" id="ledTestTxt" style="margin:8px 0 0"></p>
+    </div>
+    <div class="card"><h2>System</h2><div id="sysRows"></div></div>
+    <div class="card hide" id="conCard"><h2>Konsole</h2>
+      <pre id="con"></pre>
+      <div class="btns" style="margin-top:8px;flex-wrap:nowrap"><input type="text" id="conIn" placeholder="Befehl, z. B. DIAG, STATUS, HILFE"><button class="b" id="conSend">Senden</button></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script src="qr.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const ON_DEVICE = false; // wird beim Einbau ins Gerät auf true gesetzt (tools/build_ui.py)
+const MODE = location.search.includes('http') ? 'http' : location.search.includes('serial') ? 'serial' : ON_DEVICE ? 'http' : 'serial';
+let ST = {}, INFO = {}, CFG = {}, tab = 'status';
+
+function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = 'show' + (err ? ' err' : ''); clearTimeout(e._t); e._t = setTimeout(() => e.className = '', 3500); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------- Verbindung: HTTP (vom Gerät) oder USB (Web Serial) ----------------
+async function http(path, opts) {
+  const r = await fetch(path, opts);
+  let j; try { j = await r.json(); } catch (e) { j = { ok: false, error: 'HTTP ' + r.status }; }
+  if (!r.ok && j.ok === undefined) j.ok = false;
+  return j;
+}
+// ---------------- USB-Verbindung: am Computer Web Serial, am Handy WebUSB ----------------
+// Chrome (und Brave, Edge) auf Android haben zwar Web Serial, listen dort aber nur Bluetooth-Geräte. Am Handy spricht
+// die Seite deshalb – wie der Installer (ESP Web Tools) – selbst über WebUSB mit dem Gerät. Beide Buchsen des Boards
+// sind USB-CDC-ACM: die USB-Buchse des ESP und der COM-Chip CH343 („USB Single Serial“). Nach außen sieht ein
+// UsbPort aus wie ein SerialPort; der Rest der Seite merkt keinen Unterschied.
+const ANDROID = /Android/i.test(navigator.userAgent);
+const USE_USB = 'usb' in navigator && (!('serial' in navigator) || ANDROID);
+const HAS_LINK = USE_USB || 'serial' in navigator;
+const USB_FILTERS = [{ classCode: 2 }, { vendorId: 0x303A }];
+const usbHasClass = (d, c) => d.deviceClass === c ||
+  d.configurations.some(k => k.interfaces.some(i => i.alternates.some(a => a.interfaceClass === c)));
+// Jeder USB-Schritt mit Zeitlimit: hängt einer (z. B. wartet Android auf eine Freigabe), steht in der Meldung, welcher.
+const USB_MS = Object.assign({ open: 15000, step: 4000 }, window.__USB_MS || {});   // (Test kann kürzen)
+function usbStep(name, promise, ms) {
+  trace(name + ' …');
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`„${name}“ antwortet nicht`), { name: 'TimeoutError' })), ms || USB_MS.step); })])
+    .finally(() => clearTimeout(t));
+}
+// Verbindungsprotokoll: im Verbinden-Kasten (solange nicht verbunden) und in der Konsole
+function trace(t, bad) {
+  const l = $('#serLog'); if (!l) return;
+  const d = document.createElement('div'); d.textContent = t; if (bad) d.className = 'bad';
+  l.appendChild(d); while (l.childNodes.length > 30) l.removeChild(l.firstChild);
+  l.classList.remove('hide');
+  if (typeof con === 'function') con('· ' + t, bad ? 'err' : 'sys');
+}
+class UsbPort {
+  constructor(dev) { this.device = dev; this._r = null; this._w = null; this._ep = null; this._ctl = 0; this._open = false; }
+  static of(dev) { UsbPort._m = UsbPort._m || new WeakMap(); let p = UsbPort._m.get(dev); if (!p) UsbPort._m.set(dev, p = new UsbPort(dev)); return p; }
+  getInfo() { return { usbVendorId: this.device.vendorId, usbProductId: this.device.productId }; }
+  get readable() { return this._open ? this._r : null; }
+  get writable() { return this._open ? this._w : null; }
+  async _ctrl(name, request, value, data) {
+    const r = await usbStep(name, this.device.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: this._ctl }, data));
+    if (r.status !== 'ok') throw new Error(`„${name}“ abgelehnt (${r.status})`);
+  }
+  async open(opts) {
+    if (this._open) throw Object.assign(new Error('Port ist schon offen'), { name: 'InvalidStateError' });
+    if (this._opening) return this._opening;                                // läuft schon (z. B. automatisch) – mitwarten
+    this._opening = this._doOpen(opts).finally(() => { this._opening = null; });
+    return this._opening;
+  }
+  async _doOpen({ baudRate }) {
+    const d = this.device;
+    trace(`USB-Gerät: ${d.productName || '?'} (${d.vendorId.toString(16).padStart(4, '0')}:${d.productId.toString(16).padStart(4, '0')})`);
+    try {
+      if (!d.opened) await usbStep('Gerät öffnen', d.open(), USB_MS.open);
+      if (!d.configuration) await usbStep('Konfiguration wählen', d.selectConfiguration(1));
+      const ifs = d.configuration.interfaces;
+      trace('Schnittstellen: ' + ifs.map(i => `${i.interfaceNumber}=${i.alternates[0].interfaceClass}${i.claimed ? '*' : ''}`).join(' '));
+      const find = c => ifs.find(i => i.alternates[0].interfaceClass === c);
+      const ctl = find(2), data = find(10) || ctl;
+      if (!ctl) throw new Error('kein serielles USB-Gerät (CDC)');
+      this._ctl = ctl.interfaceNumber;
+      if (!ctl.claimed) await usbStep(`Schnittstelle ${ctl.interfaceNumber} belegen`, d.claimInterface(ctl.interfaceNumber));
+      if (data !== ctl && !data.claimed) await usbStep(`Schnittstelle ${data.interfaceNumber} belegen`, d.claimInterface(data.interfaceNumber));
+      const eps = data.alternates[0].endpoints.filter(e => e.type === 'bulk');
+      this._ep = { in: eps.find(e => e.direction === 'in'), out: eps.find(e => e.direction === 'out') };
+      if (!this._ep.in || !this._ep.out) throw new Error('keine Datenendpunkte');
+      const lc = new Uint8Array(7); new DataView(lc.buffer).setUint32(0, baudRate, true); lc[6] = 8;   // 8N1
+      await this._ctrl('Baudrate setzen', 0x20, 0, lc);                    // SET_LINE_CODING
+      await this._ctrl('Steuerleitungen setzen', 0x22, 0);                // DTR/RTS aus (wie ein frisch geöffneter Port)
+    } catch (e) {
+      try { await d.close(); } catch (x) { }
+      throw e;
+    }
+    const self = this, n = Math.max(64, this._ep.in.packetSize) * 16;
+    this._r = new ReadableStream({
+      async pull(c) {
+        for (;;) {
+          let r;
+          try { r = await d.transferIn(self._ep.in.endpointNumber, n); } catch (e) { try { c.error(e); } catch (x) { } return; }
+          if (r.status !== 'ok') { try { c.error(new Error('USB-Fehler ' + r.status)); } catch (x) { } return; }
+          if (r.data && r.data.byteLength) { c.enqueue(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength)); return; }
+        }
+      }
+    });
+    this._w = new WritableStream({
+      async write(chunk) { const r = await d.transferOut(self._ep.out.endpointNumber, chunk); if (r.status !== 'ok') throw new Error('USB-Fehler ' + r.status); }
+    });
+    this._open = true;
+  }
+  async setSignals({ dataTerminalReady, requestToSend }) {
+    await this._ctrl('Steuerleitungen setzen', 0x22, (dataTerminalReady ? 1 : 0) | (requestToSend ? 2 : 0));
+  }
+  async close() {
+    if (!this._open) throw Object.assign(new Error('Port ist nicht offen'), { name: 'InvalidStateError' });
+    this._open = false; this._r = this._w = null;
+    try { await this._ctrl('Steuerleitungen aus', 0x22, 0); } catch (e) { }
+    try { await this.device.close(); } catch (e) { }                       // bricht auch ein wartendes transferIn ab
+  }
+}
+const LINK = {
+  // Port wählen lassen (Fenster des Browsers). opts.filters im Web-Serial-Format.
+  async request(opts) {
+    if (!USE_USB) return navigator.serial.requestPort(opts);
+    const f = opts && opts.filters ? opts.filters.map(x => ({ vendorId: x.usbVendorId, productId: x.usbProductId })) : USB_FILTERS;
+    return UsbPort.of(await navigator.usb.requestDevice({ filters: f }));
+  },
+  // schon freigegebene, angesteckte Ports
+  async granted() {
+    if (!HAS_LINK) return [];
+    if (!USE_USB) return navigator.serial.getPorts();
+    return (await navigator.usb.getDevices()).filter(d => usbHasClass(d, 2)).map(d => UsbPort.of(d));
+  },
+  // Der Installer fragt den Browser genau einmal nach einem Port – diese eine Frage beantworten wir selbst.
+  // handler(request) liefert unseren Port; request(opts) öffnet bei Bedarf doch das Auswahlfenster.
+  interceptInstaller(handler) {
+    if (USE_USB) {
+      const u = navigator.usb, orig = u.requestDevice.bind(u);
+      u.requestDevice = async o => {
+        delete u.requestDevice;
+        const p = await handler(async opts => opts && opts.filters
+          ? UsbPort.of(await orig({ filters: opts.filters.map(x => ({ vendorId: x.usbVendorId, productId: x.usbProductId })) }))
+          : UsbPort.of(await orig(o)));
+        return p.device;                                                    // der Installer nimmt das USB-Gerät selbst in die Hand
+      };
+    } else {
+      const ser = navigator.serial, orig = ser.requestPort.bind(ser);
+      ser.requestPort = async o => { delete ser.requestPort; return handler(async opts => orig(opts || o)); };
+    }
+  },
+  on(ev, fn) { if (USE_USB) navigator.usb.addEventListener(ev, fn); else if ('serial' in navigator) navigator.serial.addEventListener(ev, fn); }
+};
+
+// USB-Gerät hinter dem gewählten Port erkennen (Hersteller-/Produkt-ID)
+//  303A:1001 eingebaute USB-Seriell-Schnittstelle des ESP32-S3: Firmware ab 2.3 UND der Flash-Modus (Bootloader)
+//  303A:0002 USB-Buchse mit Firmware bis 2.2 (TinyUSB) – zum Flashen muss der ESP erst in den Flash-Modus
+function usbKind(info) {
+  const v = info.usbVendorId, p = info.usbProductId;
+  if (v == null) return { kind: '?', id: '', label: 'unbekannt (kein USB-Gerät?)' };
+  const id = v.toString(16).padStart(4, '0').toUpperCase() + ':' + p.toString(16).padStart(4, '0').toUpperCase();
+  if (v === 0x303A && p === 0x1001) return { kind: 'esp', id, label: 'USB-Buchse des ESP' };
+  if (v === 0x303A) return { kind: 'tiny', id, label: 'USB-Buchse des ESP (Firmware bis 2.2)' };
+  const chips = { 0x1A86: 'CH340/CH343', 0x10C4: 'CP210x', 0x0403: 'FTDI', 0x067B: 'PL2303' };
+  if (chips[v]) return { kind: 'com', id, label: `COM-Buchse (USB-Seriell-Wandler ${chips[v]})` };
+  return { kind: '?', id, label: 'unbekanntes USB-Gerät' };
+}
+function con(t, cls) {
+  const p = $('#con'), d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls;
+  p.appendChild(d); while (p.childNodes.length > 500) p.removeChild(p.firstChild);
+  p.scrollTop = 1e9;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let started = false;
+const SER = {
+  port: null, writer: null, reader: null, q: {}, buf: '', usb: null, rx: 0, replies: 0, lastReply: 0, fails: 0,
+  quiet: false,            // Port wird gerade bewusst abgegeben (Installieren) – keine "getrennt"-Meldung
+  connecting: false,       // ein Verbindungsversuch läuft (dann verbindet sich nichts automatisch dazwischen)
+  async connect() {        // Port wählen (Fenster des Browsers) und verbinden
+    if (!HAS_LINK) { toast(noLinkText(), true); return; }
+    if (this.port || this.connecting) return;
+    this.connecting = true;
+    try {
+      let p;
+      try { p = await LINK.request(); }
+      catch (e) { if (e.name !== 'NotFoundError') { trace('Fehler: ' + e.message, true); toast('Nicht verbunden: ' + e.message, true); } return; }
+      if (this.port) return;                       // inzwischen automatisch verbunden
+      await this.open(p, 'manual');
+    } finally { this.connecting = false; }
+  },
+  // einen schon freigegebenen Port öffnen; true = Firmware antwortet.
+  // how: 'manual' (Knopf), 'auto' (bekanntes Gerät, still verbinden), 'quiet' (nach dem Installieren)
+  async open(p, how) {
+    const loud = how === 'manual' || how === true;
+    if (loud) { $('#serLog').innerHTML = ''; trace('Verbinde …'); }
+    try { await p.open({ baudRate: 115200 }); }
+    catch (e) {
+      if (how !== 'quiet') openFailed(e);
+      if (loud) toast('Nicht verbunden: ' + e.message, true);
+      return false;
+    }
+    trace('Port offen – frage die Firmware …');
+    this.port = p; this.quiet = false;
+    // DTR setzen: Die USB-Buchse des ESP sendet erst, wenn das Terminal „bereit“ meldet.
+    // DTR und RTS gleichzeitig an lösen weder an der COM-Buchse noch an der USB-Buchse einen Reset aus.
+    try { await p.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) { }
+    this.usb = usbKind(p.getInfo ? p.getInfo() : {});
+    this.rx = 0; this.replies = 0; this.lastReply = 0; this.fails = 0; this.q = {}; this.buf = '';
+    this.writer = p.writable.getWriter();
+    this.read(p);
+    con(`— verbunden: ${this.usb.label}${this.usb.id ? ' · USB-ID ' + this.usb.id : ''}`, 'sys');
+    $('#serialCard').classList.add('hide'); $('#conCard').classList.remove('hide'); $('main').classList.remove('wait');
+    connRender();
+    await this.write('STREAM OFF\n').catch(() => { });
+    try { INFO = await this.req('info', '', 2500); trace(`Firmware ${INFO.fw} antwortet ✓`); label(); if (loud) toast('Verbunden'); start(); fwRender(); return true; }
+    catch (e) { if (how !== 'quiet') { trace('Keine Antwort der Firmware', true); connProblem(); } fwRender(); return false; }
+  },
+  async write(t) { await this.writer.write(new TextEncoder().encode(t)); },
+  async close(quiet) {     // quiet: zum Installieren abgeben
+    const p = this.port; if (!p) return;
+    this.quiet = !!quiet; this.port = null;
+    try { this.reader && await this.reader.cancel(); } catch (e) { }
+    try { this.writer && this.writer.releaseLock(); } catch (e) { }
+    for (let i = 0; i < 20; i++) {          // warten, bis der Lesevorgang den Port freigegeben hat
+      try { await p.close(); break; } catch (e) { if (e.name === 'InvalidStateError' && !p.readable) break; await sleep(50); }
+    }
+  },
+  async read(p) {
+    const dec = new TextDecoder(), r = this.reader = p.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await r.read(); if (done) break;
+        this.rx += value.length;
+        this.buf += dec.decode(value, { stream: true });
+        let i; while ((i = this.buf.indexOf('\n')) >= 0) { const l = this.buf.slice(0, i).replace(/\r$/, ''); this.buf = this.buf.slice(i + 1); this.line(l); }
+        if (this.buf.length > 4000) { con(this.buf, ''); this.buf = ''; }      // Zeichen ohne Zeilenende (z. B. falsche Baudrate)
+      }
+    } catch (e) { if (!this.quiet) trace('Lesen beendet: ' + e.message, true); } finally {
+      try { r.releaseLock(); } catch (e) { }
+      if (this.port === p) { this.port = null; p.close().catch(() => { }); }
+      started = false;
+      if (this.quiet) con('— Port an den Installer übergeben', 'sys');
+      else {
+        con('— Verbindung getrennt', 'sys');
+        $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); $('#connBanner').classList.add('hide');
+        toast('USB-Verbindung getrennt', true);
+      }
+      fwRender();
+    }
+  },
+  line(l) {
+    if (l[0] === '@') {
+      const sp = l.indexOf(' '), tag = l.slice(1, sp < 0 ? undefined : sp);
+      let js; try { js = JSON.parse(l.slice(sp + 1)); } catch (e) { js = { ok: false, error: 'Antwort unlesbar' }; }
+      this.replies++; this.lastReply = Date.now(); this.fails = 0;
+      if (!$('#connBanner').classList.contains('hide')) connOk();
+      const w = (this.q[tag] || []).shift(); if (w) { clearTimeout(w.t); w.res(js); }
+      if (!started && tag !== 'info') start();
+    } else if (l.length) con(l);
+  },
+  req(tag, arg, ms) {
+    if (!this.port) return Promise.reject(new Error('Nicht verbunden'));
+    return new Promise((res, rej) => {
+      const w = { res }, a = (this.q[tag] = this.q[tag] || []);
+      w.t = setTimeout(() => {
+        const i = a.indexOf(w); if (i >= 0) a.splice(i, 1);
+        if (++this.fails >= 2 && !FLASH.busy) connProblem();
+        rej(new Error('Keine Antwort'));
+      }, ms || (tag === 'scan' ? 15000 : 5000));
+      a.push(w); this.write('@' + tag + (arg ? ' ' + arg : '') + '\n').catch(() => { });
+    });
+  }
+};
+// Verbinden scheiterte: Grund + was hilft, sichtbar im Verbinden-Kasten
+function openFailed(e) {
+  const m = e && e.message || String(e);
+  trace('Fehler: ' + m, true);
+  if (e && e.name === 'TimeoutError' && /öffnen/.test(m))
+    trace('Android fragt evtl. selbst nach („… Zugriff auf das USB-Gerät erlauben?“) – erlauben. Kam nichts: Kabel ab- und wieder anstecken, Seite neu laden, nochmal verbinden.', true);
+  else if (/claim|belegen|in use|busy|InvalidState/i.test(m + (e && e.name)))
+    trace('Ein anderer Tab, der Installer oder eine App benutzt das Gerät gerade – schließen, Kabel neu anstecken, nochmal verbinden.', true);
+  else if (e && e.name === 'TimeoutError')
+    trace('Das Gerät reagiert nicht auf USB-Befehle – Kabel neu anstecken; sonst die andere Buchse (COM) probieren.', true);
+}
+function connProblem() {
+  const u = SER.usb || {}, nothing = SER.rx === 0;
+  const why = {
+    esp: '<b>Keine Antwort von der Firmware.</b> Hängt sie, läuft eine Firmware vor 2.3 oder ist der ESP im Flash-Modus? <i>Installieren</i> geht trotzdem – sonst RESET drücken und neu verbinden.',
+    tiny: '<b>Keine Antwort von der Firmware.</b> RESET drücken und neu verbinden. <i>Installieren</i> geht auch so.',
+    com: '<b>COM-Buchse, keine Antwort.</b> Firmware ab 2.2 antwortet auch hier. <i>Installieren</i> geht an dieser Buchse immer – auch wenn die Firmware hängt.',
+    '?': '<b>Keine Antwort.</b> Ist das der richtige Port? Die Firmware antwortet an der USB-Buchse des ESP und an der COM-Buchse.'
+  }[u.kind || '?'];
+  const more = nothing
+    ? ' Vom Gerät kommt gar nichts an – läuft überhaupt eine Firmware? Nach RESET zeigt die Konsole unter <i>Diagnose</i> die Startmeldungen (an der COM-Buchse auch die des Bootloaders).'
+    : ' Es kommen Daten an, aber keine Antworten der Firmware – was genau, steht unter <i>Diagnose → Konsole</i>.';
+  const b = $('#connBanner'); b.innerHTML = why + more; b.classList.remove('hide');
+}
+function connOk() { $('#connBanner').classList.add('hide'); }
+function connRender() {
+  if (MODE === 'http') { $('#connRows').innerHTML = rows([['Weg', 'WLAN (Web-Interface des Geräts)']]); return; }
+  const u = SER.usb;
+  if (!SER.port || !u) { $('#connRows').innerHTML = rows([['Weg', '<span class="mut">nicht verbunden</span>']]); return; }
+  const ago = SER.lastReply ? Math.round((Date.now() - SER.lastReply) / 1000) : null;
+  $('#connRows').innerHTML = rows([
+    ['Port', `${esc(u.label)}${u.id ? ` <span class="mut">USB-ID ${u.id}</span>` : ''}`],
+    ['Empfangen', SER.rx < 1024 ? SER.rx + ' Byte' : (SER.rx / 1024).toFixed(1) + ' kB'],
+    ['Antworten', SER.replies + (ago == null ? ' <span class="mut">(noch keine)</span>' : ` <span class="mut">letzte vor ${ago} s</span>`)]]);
+}
+const API = {
+  status: () => MODE === 'http' ? http('api/status') : SER.req('status'),
+  info: () => MODE === 'http' ? http('api/info') : SER.req('info'),
+  settings: () => MODE === 'http' ? http('api/settings') : SER.req('settings'),
+  save: p => MODE === 'http' ? http('api/settings', { method: 'POST', body: p }) : SER.req('set', p.toString()),
+  cmd: c => MODE === 'http' ? http('api/cmd', { method: 'POST', body: new URLSearchParams({ c }) }) : SER.req('cmd', c),
+  scan: () => MODE === 'http' ? http('api/scan') : SER.req('scan'),
+  diag: full => MODE === 'http' ? http('api/diag' + (full ? '?full=1' : '')) : SER.req('diag', full ? 'full' : '', 4000),
+  files: () => http('api/files'),
+  del: f => http('api/del', { method: 'POST', body: new URLSearchParams({ f }) })
+};
+
+// ---------------- Anzeige ----------------
+const pct = mv => { const t = [[3300, 0], [3600, 10], [3700, 35], [3800, 60], [3900, 75], [4000, 85], [4100, 95], [4200, 100]];
+  if (mv <= t[0][0]) return 0; for (let i = 1; i < t.length; i++) if (mv <= t[i][0]) return Math.round(t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (mv - t[i - 1][0]) / (t[i][0] - t[i - 1][0])); return 100; };
+const rows = a => a.filter(Boolean).map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+const dur = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
+const mb = m => m >= 1024 ? (m / 1024).toFixed(1) + ' GB' : m + ' MB';
+
+function render() {
+  const s = ST;
+  $('#dev').textContent = s.device || ''; $('#title').firstChild.textContent = (s.name || 'MicArray') + ' ';
+  document.title = s.name || s.device || 'MicArray';
+  $('#lOn').classList.toggle('on', true);
+  $('#lRec').classList.toggle('on', !!s.rec); $('#lRec').classList.toggle('pulse', s.rec && !(s.cal && s.cal.ok));
+  $('#lCloud').classList.toggle('on', !!s.cloud);
+  const rb = $('#recBtn'); rb.textContent = s.rec ? 'Aufnahme beenden' : 'Aufnahme starten'; rb.className = 'b big ' + (s.rec ? 'rec' : 'pri');
+  $('#calHint').classList.toggle('hide', !(s.rec && s.cal && !s.cal.ok));
+  const l = s.level ?? -120; $('#lvl').textContent = s.rec ? l.toFixed(0) + ' dBFS' : '–';
+  $('#lvlBar').style.width = (s.rec ? Math.max(0, Math.min(100, (l + 90) / 90 * 100)) : 0) + '%';
+  $('#setupBanner').classList.toggle('hide', !s.setup); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
+  $('#sDev').innerHTML = rows([
+    ['Akku', s.batt_mv ? `${pct(s.batt_mv)} % <span class="mut">(${(s.batt_mv / 1000).toFixed(2)} V)</span>${s.chg ? ' · lädt' : ''}` : (s.usb ? 'kein Akku – Strom über USB' : '–')],
+    ['Aufnahme', s.rec ? `läuft <span class="mut">${esc((s.file || '').replace('/rec/', ''))}</span>` : 'aus'],
+    s.sd && s.sd.fitted === false ? ['Speicher', 'keine SD-Karte verbaut – Aufnahmen gehen an den Server'] : ['SD-Karte', s.sd ? (s.sd.ok ? `${mb(s.sd.free_mb)} frei von ${mb(s.sd.total_mb)}${s.sd.on ? '' : ' · <span style="color:var(--warn)">Speichern aus</span>'}` : 'keine Karte') : '–'],
+    ['Läuft seit', s.uptime != null ? dur(s.uptime) : '–'], ['Firmware', s.fw || '–']]);
+  const w = s.wifi || {};
+  $('#sNet').innerHTML = rows([
+    ['WLAN', w.up ? `${esc(w.ssid)} <span class="mut">${w.rssi} dBm · ${w.ip}</span>` : '<span class="mut">nicht verbunden</span>'],
+    w.up && ['Adresse', `<a href="http://${w.host}">${w.host}</a>`],
+    ['Server', s.ws_enable ? (s.cloud ? '<b style="color:var(--grn)">verbunden</b>' : '<span class="mut">nicht verbunden</span>') + `<br><span class="mut">${esc(s.ws_url)}</span>` : 'aus'],
+    ['Bluetooth', s.ble ? (s.ble_linked ? 'Empfänger verbunden' : 'bereit') : 'aus'],
+    ['USB', s.usb_host ? 'Rechner verbunden' + (s.usb_stream ? ' · Audio läuft' : '') : '<span class="mut">nicht verbunden</span>'],
+    s.setup && ['Einrichtungs-WLAN', `offen: ${esc(s.ap)}`]]);
+  const c = s.cal || {};
+  $('#sCal').innerHTML = rows([
+    ['Zustand', c.ok ? (c.src === 'klatscher' ? 'kalibriert (Klatscher)' : 'gespeicherte Werte') : 'noch nicht kalibriert'],
+    c.ok && ['I2S-Versatz', c.offset + ' Samples'],
+    c.ok && ['Pegelabgleich', (c.trim || []).map((v, i) => `${i + 1}: ${v > 0 ? '+' : ''}${v.toFixed(1)}`).join(' · ') + ' dB'],
+    c.ok && c.src === 'klatscher' && ['Klatscher', c.tilt < 0.1 ? 'mittig' : `${Math.round(Math.asin(Math.min(1, c.tilt)) * 57.3)}° daneben`],
+    c.ok && c.src === 'klatscher' && ['Raum davor', c.noise.toFixed(0) + ' dBFS']]);
+  const fitted = !s.sd || s.sd.fitted !== false;
+  $('#form').sd.closest('.sw').classList.toggle('hide', !fitted);
+  $('nav button[data-t=files]').classList.toggle('hide', !fitted);
+  $('#apText').textContent = `WLAN „${s.ap || ''}“, Code ${INFO.setup_code || '…'}. Öffnet sich auch, wenn das Gerät 3 s auf dem Kopf liegt. Schließt sich nach 15 min ohne Zugriff.`;
+}
+
+async function poll() {
+  try { ST = await API.status(); render(); } catch (e) { }
+}
+// ---------------- Einstellungen: wirken sofort ----------------
+// Schalter und Regler beim Loslassen, Texte (Name, Server, Zeitzone) einmal beim Verlassen des Felds,
+// WLAN und Admin-Passwort mit ihrem Knopf. Nichts wird bei jedem Tastendruck gesendet.
+const TEXT_KEYS = ['name', 'ws_url', 'ws_token', 'tz'];
+async function loadSettings() { try { CFG = await API.settings(); fillForm(); } catch (e) { toast(e.message, true); } }
+function fieldOf(k) { return $('#form').elements[k]; }
+function tick(el) {                                   // kleines „✓ gespeichert“ neben dem Feld
+  const host = el.closest('.sw') ? el.closest('.sw').firstElementChild : (el.previousElementSibling && el.previousElementSibling.matches('label') ? el.previousElementSibling : null);
+  if (!host) return;
+  let t = host.querySelector('.tick');
+  if (!t) { t = document.createElement('span'); t.className = 'tick'; host.appendChild(t); }
+  t.textContent = '✓ gespeichert'; t.style.opacity = 1;
+  clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1600);
+}
+function revert(k) {
+  const el = fieldOf(k); if (!el || !(k in CFG)) return;
+  if (el.type === 'checkbox') el.checked = !!CFG[k]; else if (el.type !== 'password') el.value = CFG[k];
+  ranges();
+}
+async function apply(pairs, el) {                     // pairs: {key: value}
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(pairs)) p.append(k, v);
+  try {
+    const r = await API.save(p);
+    if (!r.ok) { toast(`Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig`, true); Object.keys(pairs).forEach(revert); return false; }
+    for (const [k, v] of Object.entries(pairs)) if (!/pass/.test(k)) CFG[k] = fieldOf(k) && fieldOf(k).type === 'checkbox' ? v === '1' : (fieldOf(k) && fieldOf(k).type === 'range' ? +v : v);
+    if (el) tick(el);
+    if (r.restart) {
+      toast('Übernommen – Gerät startet neu …');
+      setTimeout(() => { loadSettings(); poll(); }, 9000);
+    }
+    return true;
+  } catch (e) { toast(e.message, true); Object.keys(pairs).forEach(revert); return false; }
+}
+function fillForm() {
+  const f = $('#form');
+  for (const el of f.elements) {
+    if (!el.name || !(el.name in CFG) || el === document.activeElement) continue;   // was gerade bearbeitet wird, bleibt
+    if (el.type === 'checkbox') el.checked = !!CFG[el.name]; else if (el.type !== 'password') el.value = CFG[el.name];
+  }
+  f.wifi_pass.value = ''; f.admin_pass.value = '';
+  f.wifi_pass.placeholder = CFG.wifi_pass_set ? 'unverändert lassen' : '';
+  $('#wpHint').textContent = CFG.wifi_pass_set ? '(gespeichert)' : '';
+  $('#apHint').textContent = CFG.admin_pass_set ? '(eigenes gesetzt)' : '(bisher: Einrichtungscode)';
+  ranges(); wifiState();
+}
+function ranges() {
+  const f = $('#form'), i = +f.idle_min.value;
+  $('#idleV').textContent = i ? i + ' min' : 'nie';
+  $('#tapV').textContent = +f.tap.value <= 6 ? '(leicht)' : +f.tap.value >= 14 ? '(kräftig)' : '(mittel)';
+  $('#ledV').textContent = Math.round(f.led.value / 2.55) + ' %';
+  $('#obV').textContent = Math.round(f.onboard_bright.value / 2.55) + ' %';
+}
+function wifiState() {                                // „WLAN übernehmen“ nur, wenn sich etwas geändert hat
+  const f = $('#form');
+  $('#wifiBtn').disabled = !(f.wifi_ssid.value.trim() !== (CFG.wifi_ssid || '') || f.wifi_pass.value);
+  $('#adminBtn').disabled = f.admin_pass.value.length < 6;
+}
+async function applyWifi() {
+  const f = $('#form'), pairs = { wifi_ssid: f.wifi_ssid.value.trim() };
+  if (f.wifi_pass.value) pairs.wifi_pass = f.wifi_pass.value;
+  $('#wifiBtn').disabled = true;
+  if (await apply(pairs, f.wifi_ssid)) {
+    f.wifi_pass.value = ''; if (pairs.wifi_pass) CFG.wifi_pass_set = true;
+    toast(pairs.wifi_ssid ? `Verbinde mit „${pairs.wifi_ssid}“ …` : 'WLAN-Zugang gelöscht');
+    setTimeout(poll, 6000); fillForm();
+  }
+  wifiState();
+}
+async function applyAdmin() {
+  const f = $('#form');
+  if (f.admin_pass.value.length < 6) { toast('Mindestens 6 Zeichen', true); return; }
+  if (await apply({ admin_pass: f.admin_pass.value }, f.admin_pass)) { f.admin_pass.value = ''; CFG.admin_pass_set = true; fillForm(); toast('Admin-Passwort gesetzt'); }
+}
+function settingChanged(el) {                         // Schalter, Regler, Texte
+  const k = el.name; if (!k || /pass|wifi_ssid/.test(k)) return;
+  let v;
+  if (el.type === 'checkbox') v = el.checked ? '1' : '0';
+  else v = el.value.trim();
+  if (el.type !== 'checkbox' && String(CFG[k] ?? '') === v) return;   // nichts geändert -> nichts senden
+  if (k === 'ble' && !confirm('Bluetooth an/aus braucht einen Neustart des Geräts. Jetzt übernehmen und neu starten?')) { revert(k); return; }
+  apply({ [k]: v }, el);
+}
+
+async function scan() {
+  const b = $('#scanBtn'); b.disabled = true; b.textContent = 'Suche …';
+  try {
+    const n = await API.scan();
+    if (!Array.isArray(n)) throw new Error(n.error || 'Suche nicht möglich');
+    $('#nets').innerHTML = n.length ? n.map(x => `<button type="button" class="b" data-ssid="${esc(x.ssid)}"><span>${esc(x.ssid)}${x.open ? ' <span class="mut">(offen)</span>' : ''}</span><span class="mut">${x.rssi} dBm</span></button>`).join('') : '<span class="mut">Keine Netze gefunden</span>';
+  } catch (e) { toast(e.message, true); } finally { b.disabled = false; b.textContent = 'Netze suchen'; }
+}
+
+async function cmd(c, btn) {
+  if (btn && btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+  try { const r = await API.cmd(c); toast(r.ok ? r.msg : r.error, !r.ok); setTimeout(poll, 400); } catch (e) { toast(e.message, true); }
+}
+
+async function loadFiles() {
+  if (MODE !== 'http') { $('#filesInfo').textContent = 'Aufnahmen herunterladen geht nur über WLAN. Über USB: SD-Karte entnehmen.'; $('#files').innerHTML = ''; return; }
+  const r = await API.files();
+  if (!r.sd) { $('#filesInfo').textContent = 'Keine SD-Karte eingesteckt.'; $('#files').innerHTML = ''; return; }
+  const fl = (r.files || []).filter(f => f.name.endsWith('.wav')).sort((a, b) => b.time - a.time || (a.name < b.name ? 1 : -1));
+  $('#filesInfo').textContent = `${fl.length} Aufnahmen · ${mb(r.free_mb)} frei von ${mb(r.total_mb)}. 1 Stunde (4 Kanäle) ≈ 460 MB.`;
+  $('#files').innerHTML = fl.map(f => {
+    const open = f.name === r.open, d = f.time > 1.6e9 ? new Date(f.time * 1000).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const len = Math.round(Math.max(0, f.size - 44) / (16000 * 4 * 2));
+    return `<tr><td class="n">${esc(f.name)}<br><span class="mut">${d} · ${dur(len)} · ${mb(Math.max(1, Math.round(f.size / 1048576)))}</span></td>
+      <td class="a">${open ? '<span class="mut">läuft</span>' : `<a class="b" href="dl?f=${encodeURIComponent(f.name)}" download>Laden</a> <button class="b warn" data-del="${esc(f.name)}">Löschen</button>`}</td></tr>`;
+  }).join('') || '<tr><td class="mut">Noch keine Aufnahmen</td></tr>';
+}
+
+function upload() {
+  const f = $('#fwFile').files[0]; if (!f) { toast('Erst eine .bin-Datei auswählen', true); return; }
+  const x = new XMLHttpRequest(), fd = new FormData(), pr = $('#fwProg');
+  fd.append('firmware', f, f.name); pr.classList.remove('hide');
+  x.upload.onprogress = e => pr.firstChild.style.width = (e.loaded / e.total * 100) + '%';
+  x.onload = () => { let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
+    toast(r.ok ? 'Update fertig – Neustart' : 'Update fehlgeschlagen: ' + (r.error || x.status), !r.ok); if (r.ok) setTimeout(() => location.reload(), 12000); };
+  x.onerror = () => toast('Upload abgebrochen', true);
+  x.open('POST', 'update'); x.send(fd);
+}
+
+function safeRender(g) {
+  const b = $('#safeBanner');
+  if (g && g.safe) {
+    b.innerHTML = `<b>Sicherheitsmodus</b>${g.crashes ? ` nach ${g.crashes} Abstürzen` : ' nach mehreren Abstürzen'}: Es laufen nur USB, Einstellungen und Diagnose. Ursache unter <i>Diagnose → Konsole</i>; danach unter <i>Diagnose</i> „Gesperrte Bauteile freigeben“ oder Strom kurz weg.`;
+    b.classList.remove('hide');
+  } else if (g && g.blocked) {
+    b.innerHTML = `Der letzte Start stürzte ab – übersprungen wird: <b>${esc(g.blocked)}</b>. Details unter <i>Diagnose</i>.`;
+    b.classList.remove('hide');
+  } else b.classList.add('hide');
+}
+function label() {
+  if (INFO.safe) safeRender({ safe: true });
+  $('#lbName').textContent = INFO.name || INFO.device || 'MicArray';
+  $('#lbSsid').textContent = INFO.ap_ssid || ''; $('#lbCode').textContent = INFO.setup_code || '';
+  $('#fwV').textContent = INFO.fw || '';
+  if (window.qrcode && INFO.ap_ssid) {
+    const q = qrcode(0, 'M'); q.addData(`WIFI:T:WPA;S:${INFO.ap_ssid};P:${INFO.setup_code};;`); q.make();
+    $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }
+}
+
+// ---------------- Diagnose ----------------
+let diagBusy = false, lastI2c = null;
+const ST_CLASS = s => s === 'ok' ? 'ok' : (s === 'übersteuert' || s === 'sehr leise') ? 'warn' : 'err';
+const ST_COLOR = { ok: 'var(--grn)', warn: '#d97706', err: 'var(--red)' };
+const db = v => Math.max(0, Math.min(100, (v + 100)));
+async function pollDiag(full) {
+  if (diagBusy || (MODE === 'serial' && (!SER.port || !started))) return;
+  diagBusy = true;
+  try { renderDiag(await API.diag(full)); } catch (e) { } finally { diagBusy = false; }
+}
+function renderDiag(d) {
+  if (!d || !d.audio) return;
+  const a = d.audio, sd = [a.bus[0].sd_pin, a.bus[1].sd_pin];
+  $('#mics').innerHTML = a.mics.map(m => {
+    const c = ST_CLASS(m.state);
+    return `<div class="mic"><div class="mh"><b>Mic ${m.n}</b><span class="mut">${m.angle}° · I2S${m.bus} ${m.side === 'L' ? 'links (L/R an GND)' : 'rechts (L/R an 3V3)'} · Daten GPIO${sd[m.bus]}</span><span class="st ${c}">${esc(m.state)}</span></div>
+      <div class="mbar"><b style="width:${db(m.rms)}%;background:${ST_COLOR[c]}"></b><i style="left:${db(m.peak)}%"></i></div>
+      <div class="mut mn">${m.rms.toFixed(1)} dBFS · Spitze ${m.peak.toFixed(0)} · DC ${m.dc} · ${Math.round(m.zero * 100)} % Nullen${m.clip ? ` · ${m.clip}× am Anschlag` : ''}</div></div>`;
+  }).join('');
+  $('#hints').innerHTML = d.hints.length ? d.hints.map(h => `<li>${esc(h)}</li>`).join('') : '<li>Keine Auffälligkeiten.</li>';
+  $('#hintCard').classList.remove('hide');
+  if (d.i2c) lastI2c = d.i2c;
+  const g = d.guard || {};
+  $('#guardBtn').classList.toggle('hide', !(g.safe || g.blocked));
+  safeRender(g);
+  // Ein Eintrag je Bauteil: Zustand + was dazu wichtig ist (keine doppelten Zeilen)
+  const MC = { ok: 'ok', teilweise: 'warn', aus: 'warn', startet: 'warn', 'ungeprüft': '', fehlt: 'err', Fehler: 'err', gesperrt: 'err' };
+  const mod = k => (d.modules || []).find(m => m.key === k) || { state: '?', note: '' };
+  const chip = st => `<span class="st ${MC[st] ?? 'warn'}">${esc(st)}</span>`;
+  const mut = t => t ? ` <span class="mut">${t}</span>` : '';
+  const im = d.imu, pw = d.power;
+  const busTxt = (n, b) => `I2S${n} ${b.ok ? 'läuft' : '<b style="color:var(--red)">kein Takt</b>'}`;
+  const am = mod('audio'), lm = mod('imu'), bm = mod('batt');
+  let imuTxt;
+  if (im.found) imuTxt = `x ${im.acc[0].toFixed(2)} · y ${im.acc[1].toFixed(2)} · z ${im.acc[2].toFixed(2)} g${im.upside_down ? ' · liegt auf dem Kopf' : ''}`;
+  else imuTxt = esc(lm.note || (im.bus ? `keine Antwort an 0x68 (ID ${im.id})` : ''));
+  if (!im.found && im.bus && lastI2c) imuTxt += ` · I²C-Bus: ${lastI2c.length ? lastI2c.join(', ') : 'nichts gefunden'}`;
+  $('#parts').innerHTML = rows([
+    ['Mikrofone', chip(am.state) + mut(esc(am.note) + (a.running ? ` · ${busTxt(0, a.bus[0])} · ${busTxt(1, a.bus[1])}` : ''))],
+    ['BMI160', chip(lm.state) + mut(imuTxt)],
+    ['LEDs', chip(mod('leds').state) + mut(esc(mod('leds').note))],
+    ['Bluetooth', chip(mod('ble').state) + mut(esc(mod('ble').note))],
+    ['WLAN', chip(mod('wifi').state) + mut(esc(mod('wifi').note || d.sys.wifi) + (d.sys.rssi ? ` · ${d.sys.rssi} dBm` : ''))],
+    ['Akku', bm.state === 'ok' ? chip('ok') + mut(`${(pw.batt_mv / 1000).toFixed(2)} V`) : chip(bm.state) + mut(esc(bm.note) + ` · GPIO1 ${pw.adc_pin_mv} mV`)],
+    mod('nvs').state !== 'ok' ? ['Einstellungsspeicher', chip(mod('nvs').state) + mut(esc(mod('nvs').note))] : null,
+    ['Ladegerät', pw.chg_pin ? 'steckt' + mut('GPIO2 HIGH') : 'nicht angesteckt' + mut('GPIO2 LOW')],
+    ['USB-Buchse des ESP', pw.usb_host ? 'Rechner / Handy erkannt' : 'nichts angesteckt'],
+    pw.bench ? ['Prüfplatz', 'an' + mut('schläft nie, schaltet nie wegen Akku ab')] : null]);
+  const lt = d.led_test;
+  $('#ledTestTxt').innerHTML = lt.active ? `Jetzt sollte <b>${esc(lt.led)}</b> <b>${esc(lt.color)}</b> leuchten.` : 'Der LED-Test lässt jede LED nacheinander rot, grün und blau leuchten, danach die Board-LED.';
+  const y = d.sys;
+  $('#sysRows').innerHTML = rows([
+    ['Firmware', esc(d.fw) + (d.elf ? ` <span class="mut">${esc(d.elf)}</span>` : '')], ['Läuft seit', dur(d.uptime)],
+    ['Letzter Start', esc(d.reset) + (g.last_was_crash && g.last_crash_during ? ` <span class="mut">beim Start von ${esc(g.last_crash_during)}</span>` : '') +
+      (g.crashes ? ` <span class="mut">· ${g.crashes} ${g.crashes == 1 ? 'Absturz' : 'Abstürze'} in Folge</span>` : '')],
+    ['Chip', `${esc(y.chip)} rev ${y.rev} · ${y.mhz} MHz · ${y.flash_mb} MB Flash`],
+    ['PSRAM', y.psram_kb ? `${y.psram_free_kb} kB frei von ${y.psram_kb} kB` : '<b style="color:var(--red)">nicht erkannt</b>'],
+    ['Arbeitsspeicher', `${y.heap_free_kb} kB frei <span class="mut">(Minimum ${y.heap_min_kb} kB)</span>`],
+    ['WLAN', esc(y.wifi) + (y.rssi ? ` <span class="mut">${y.rssi} dBm</span>` : '')], ['Bluetooth', y.ble === 'Start fehlgeschlagen' ? '<b style="color:var(--red)">Start fehlgeschlagen</b>' : esc(y.ble)]]);
+  connRender();
+}
+
+function show(t) {
+  if (t !== tab) fwJustChecked = false;
+  tab = t; $$('nav button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
+  $$('main section').forEach(s => s.classList.toggle('hide', s.id !== 't-' + t));
+  if (t === 'files') loadFiles().catch(e => toast(e.message, true));
+  if (t === 'diag') { connRender(); pollDiag(true); }
+  fwPlace();
+}
+
+async function start() {
+  if (started) return; started = true;
+  try { INFO = await API.info(); label(); } catch (e) { }
+  await poll(); loadSettings();
+  if (tab === 'diag') pollDiag(true);
+}
+
+// ---------------- Ereignisse ----------------
+$('#tabs').onclick = e => { if (e.target.dataset.t) show(e.target.dataset.t); };
+$('#recBtn').onclick = () => cmd(ST.rec ? 'rec_off' : 'rec_on');
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd]'); if (b) cmd(b.dataset.cmd, b);
+  const n = e.target.closest('[data-ssid]'); if (n) { $('#form').wifi_ssid.value = n.dataset.ssid; $('#form').wifi_pass.focus(); wifiState(); }
+  const d = e.target.closest('[data-del]'); if (d && confirm(`„${d.dataset.del}“ löschen?`)) API.del(d.dataset.del).then(r => { toast(r.ok ? 'Gelöscht' : r.error, !r.ok); loadFiles(); });
+});
+$('#form').addEventListener('input', () => { ranges(); wifiState(); });
+$('#form').addEventListener('change', e => settingChanged(e.target));   // change = losgelassen / Feld verlassen
+$('#form').addEventListener('submit', e => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
+$('#form').addEventListener('keydown', e => {           // Enter in WLAN-/Passwortfeld = Knopf
+  if (e.key !== 'Enter') return;
+  if (e.target.name === 'wifi_ssid' || e.target.name === 'wifi_pass') { e.preventDefault(); if (!$('#wifiBtn').disabled) applyWifi(); }
+  if (e.target.name === 'admin_pass') { e.preventDefault(); applyAdmin(); }
+});
+$('#wifiBtn').onclick = applyWifi; $('#adminBtn').onclick = applyAdmin;
+$('#scanBtn').onclick = scan; $('#fwBtn').onclick = upload;
+$('#serBtn').onclick = () => SER.connect();
+$('#ledTestBtn').onclick = () => cmd('ledtest');
+$('#fullBtn').onclick = () => pollDiag(true);
+function conSend() {
+  const i = $('#conIn'), t = i.value.trim(); if (!t || !SER.port) return;
+  con('> ' + t, 'tx'); SER.write(t + '\n').catch(() => { }); i.value = '';
+}
+$('#conSend').onclick = conSend;
+$('#conIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); conSend(); } });
+
+// ---------------- Firmware installieren (ESP Web Tools) ----------------
+// Ein Port für alles: Ist die Seite schon verbunden, bekommt der Installer genau diesen Port (kein zweites
+// Auswahlfenster). Danach verbindet sich die Seite wieder und prüft an der Firmware-Kennung (ELF-SHA256,
+// wie im Startprotokoll), ob wirklich die neue Firmware läuft.
+const FW = { version: '', elf: '' };          // was hier zum Installieren liegt (manifest.json)
+const FLASH = { busy: false, port: null, ids: null, before: null };
+const fwShort = v => String(v || '').split(' ')[0];
+// Wo steht die Firmware-Karte? Oben, solange nicht verbunden, ein Update ansteht, installiert wird oder das
+// Ergebnis gerade angezeigt wird – sonst klein im Reiter System (am Handy sonst vor jedem Reiter eine lange Karte).
+let fwJustChecked = false;
+function fwCurrent() {
+  if (!(SER.port && started && INFO.fw)) return null;
+  return FW.elf && INFO.elf ? FW.elf === INFO.elf : fwShort(FW.version) === INFO.fw;
+}
+function fwPlace() {
+  if (MODE !== 'serial') return;
+  const card = $('#flashCard'), cur = fwCurrent();
+  const top = cur !== true || FLASH.busy || fwJustChecked;
+  const at = top ? $('#fwTop') : $('#fwSys');
+  if (card.parentNode !== at) at.appendChild(card);
+  card.classList.toggle('compact', cur === true && !FLASH.busy);
+  $('#tabs').classList.toggle('off', !SER.port || !started);
+}
+function fwRender() {
+  if (MODE !== 'serial') return;
+  fwPlace();
+  const dev = SER.port && started && INFO.fw ? INFO : null;
+  const here = FW.version ? `${esc(FW.version)}` : '<span class="mut">…</span>';
+  let state = '';
+  if (dev) {
+    const same = FW.elf && dev.elf ? FW.elf === dev.elf : fwShort(FW.version) === dev.fw;
+    state = same ? ' <span class="mut">– das Gerät ist aktuell</span>' : '';
+    $('#instBtn').textContent = same ? 'Neu installieren' : `${fwShort(FW.version) || 'Firmware'} installieren`;
+  } else $('#instBtn').textContent = 'Installieren';
+  $('#fwRows').innerHTML = rows([
+    ['Auf dem Gerät', dev ? `${esc(dev.fw)}${dev.elf ? ` <span class="mut">${esc(dev.elf)}</span>` : ''}${state}`
+      : SER.port ? '<span class="mut">antwortet nicht – Installieren geht trotzdem</span>' : '<span class="mut">nicht verbunden</span>'],
+    ['Hier zum Installieren', here + (FW.elf ? ` <span class="mut">${esc(FW.elf)}</span>` : '')]]);
+}
+function fwCheck(html, kind) {
+  const b = $('#fwCheck'); b.innerHTML = html; b.className = 'banner' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+  b.style.margin = '10px 0 0';
+}
+const sameIds = (p, ids) => { const i = p.getInfo(); return ids && i.usbVendorId === ids.usbVendorId && i.usbProductId === ids.usbProductId; };
+const isRomPort = p => { const i = p.getInfo(); return i.usbVendorId === 0x303A && i.usbProductId === 0x1001; };
+
+// Firmware bis 2.2 an der USB-Buchse des ESP: erst in den Flash-Modus schicken. Der ESP meldet sich dann als
+// "USB JTAG/serial debug unit" (neuer Port). Einmalig fragt der Browser danach, später kennt er ihn.
+async function tinyToRom(requestPort) {
+  await SER.write('BOOTLOADER\n').catch(() => { });
+  await SER.close(true);
+  for (let i = 0; i < 12; i++) {
+    await sleep(250);
+    const p = (await LINK.granted()).find(isRomPort);
+    if (p) return p;
+  }
+  fwCheck('Einmalig: Der ESP ist jetzt im Flash-Modus und meldet sich als neuer Port <b>„USB JTAG/serial debug unit“</b> – im Fenster wählen. Ab Firmware 2.3 ist es immer derselbe Port.');
+  return requestPort({ filters: [{ usbVendorId: 0x303A, usbProductId: 0x1001 }] });
+}
+
+// Der Installer fragt den Browser nach einem Port – für genau diesen einen Aufruf antworten wir selbst
+// (am Computer navigator.serial.requestPort, am Handy navigator.usb.requestDevice).
+function handOverPort() {
+  LINK.interceptInstaller(async request => {
+    let p;
+    FLASH.busy = true;                             // ab jetzt verbindet sich die Seite nicht von selbst
+    FLASH.before = SER.port && started ? { fw: INFO.fw, elf: INFO.elf } : null;
+    try {
+      if (SER.port) {
+        const kind = SER.usb && SER.usb.kind;
+        FLASH.ids = SER.port.getInfo();
+        if (kind === 'tiny') p = await tinyToRom(request);
+        else { p = SER.port; await SER.close(true); }
+      } else {
+        p = await request();                       // noch nicht verbunden: einmal wählen
+        FLASH.ids = p.getInfo();
+      }
+    } catch (e) { FLASH.busy = false; throw e; }
+    FLASH.port = p;
+    wake(true);
+    fwCheck('Installation läuft im Fenster des Installers. Danach verbindet sich die Seite wieder und prüft die Firmware.');
+    return p;
+  });
+}
+
+// Nach dem Schließen des Installer-Fensters: Port wieder öffnen und die Firmware fragen
+async function afterFlash() {
+  if (!FLASH.busy) return;
+  fwCheck('Verbinde wieder und prüfe die Firmware …');
+  let answered = false;
+  for (let i = 0; i < 40 && !answered; i++) {        // ~25 s: Neustart des ESP, USB meldet sich neu an
+    await sleep(i ? 600 : 300);
+    const ports = await LINK.granted();
+    const p = ports.find(x => x === FLASH.port && !x.readable) || ports.find(x => sameIds(x, FLASH.ids) && !x.readable) ||
+              ports.find(x => isRomPort(x) && !x.readable);
+    if (!p) continue;
+    answered = await SER.open(p, 'quiet');
+    if (!answered && SER.port) await SER.close(true);  // Firmware startet noch – gleich nochmal
+  }
+  FLASH.busy = false;
+  wake(false);
+  if (!answered) {
+    fwCheck('Nach dem Installieren antwortet keine Firmware. RESET am Board drücken – die Seite verbindet sich dann von selbst (sonst oben neu verbinden); die Konsole unter <i>Diagnose</i> zeigt die Startmeldungen.', 'err');
+    $('#serialCard').classList.remove('hide');
+    return;
+  }
+  const dev = INFO, want = FW.elf, wantV = fwShort(FW.version);
+  const ok = want && dev.elf ? dev.elf === want : dev.fw === wantV;
+  const before = FLASH.before;
+  fwJustChecked = true;
+  if (ok) { fwCheck(`✓ Firmware <b>${esc(dev.fw)}</b>${dev.elf ? ` (${esc(dev.elf)})` : ''} läuft – Installation geprüft.`, 'ok'); toast(`Firmware ${dev.fw} läuft`); }
+  else if (before && (before.elf ? before.elf === dev.elf : before.fw === dev.fw))
+    fwCheck(`Auf dem Gerät läuft weiter die alte Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}. Wurde die Installation abgebrochen? Nochmal <i>Installieren</i>.`, 'err');
+  else fwCheck(`✗ Das Gerät meldet Firmware ${esc(dev.fw)}${dev.elf ? ` (${esc(dev.elf)})` : ''}, erwartet war ${esc(FW.version)}${want ? ` (${esc(want)})` : ''}. Seite neu laden (am Computer Strg+F5) und nochmal installieren.`, 'err');
+  fwRender();
+}
+
+// Bildschirm anlassen, solange installiert wird (am Handy würde er sonst ausgehen und die Übertragung bremsen)
+let wakeLock = null;
+async function wake(on) {
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { const w = wakeLock; wakeLock = null; await w.release(); }
+  } catch (e) { }
+}
+
+// Ein schon freigegebenes Gerät verbindet sich von selbst: beim Öffnen der Seite, beim Anstecken, nach einem
+// Neustart des Geräts und wenn man zur Seite zurückkehrt. Mehrere bekannte Geräte: die USB-Buchse des ESP zuerst.
+let autoBusy = false;
+async function autoConnect() {
+  if (MODE !== 'serial' || SER.port || SER.connecting || FLASH.busy || autoBusy || !HAS_LINK) return;
+  autoBusy = true; SER.connecting = true;
+  try {
+    const rank = { esp: 0, tiny: 1, com: 2 };
+    const ports = (await LINK.granted()).filter(p => !p.readable)
+      .sort((a, b) => (rank[usbKind(a.getInfo()).kind] ?? 3) - (rank[usbKind(b.getInfo()).kind] ?? 3));
+    if (ports.length && !SER.port && !FLASH.busy) await SER.open(ports[0], 'auto');
+  } catch (e) { } finally { autoBusy = false; SER.connecting = false; }
+}
+function noLinkText() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios ? 'iPhone und iPad können im Browser nicht über USB verbinden. Am Computer oder Android-Handy öffnen – oder über das WLAN des Geräts (Einrichtungs-WLAN, dann http://192.168.4.1).'
+             : 'Dieser Browser kann nicht über USB verbinden – Chrome, Edge oder Brave nehmen (am Computer oder auf Android).';
+}
+
+async function setupFlash() {
+  $('#flashCard').classList.remove('hide');
+  fwRender();
+  let ok = false;
+  try { ok = (await fetch('firmware/MicArray.ino.bin', { method: 'HEAD', cache: 'no-store' })).ok; } catch (e) { }
+  if (!ok) { $('#noFw').classList.remove('hide'); return; }
+  try {          // welche Version liegt hier? (dieselbe Adresse wie der Installieren-Knopf)
+    const m = await (await fetch($('esp-web-install-button').getAttribute('manifest'), { cache: 'no-store' })).json();
+    FW.version = m.version || ''; FW.elf = m.micarray_elf || '';
+  } catch (e) { }
+  fwRender();
+  $('#ewt').classList.remove('hide');
+  // vor dem Installer an der Reihe (Capture): Port übergeben statt neu wählen lassen
+  $('#ewt').addEventListener('click', () => { if (HAS_LINK && !FLASH.busy) handOverPort(); }, true);
+  // Installer-Fenster zu -> wieder verbinden und prüfen
+  new MutationObserver(ms => {
+    for (const m of ms) for (const n of m.removedNodes) if (n.nodeName === 'EWT-INSTALL-DIALOG') afterFlash();
+  }).observe(document.body, { childList: true });
+  import('https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module').catch(() => toast('ESP Web Tools nicht geladen (offline?)', true));
+}
+
+$('#copyCode').onclick = async () => {
+  try { await navigator.clipboard.writeText(INFO.setup_code || ''); toast('Code kopiert'); }
+  catch (e) { toast('Kopieren geht hier nicht – Code: ' + (INFO.setup_code || ''), true); }
+};
+if (MODE === 'serial') {
+  $('#serialCard').classList.remove('hide'); $('main').classList.add('wait'); setupFlash();
+  $('#otaCard').classList.add('hide');
+  if (!HAS_LINK) { $('#serHint').textContent = noLinkText(); $('#serBtn').disabled = true; }
+  else {
+    LINK.on('connect', () => setTimeout(autoConnect, 400));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (FLASH.busy) wake(true);                   // die Sperre endet, wenn die Seite kurz verdeckt war
+      autoConnect();
+    });
+    autoConnect();
+  }
+} else start();
+setInterval(() => { if (MODE === 'http' || (SER.port && started)) poll(); }, 2000);
+setInterval(() => { if (tab === 'diag') { connRender(); if (MODE === 'http' || (SER.port && started)) pollDiag(false); } }, 600);
+</script>
+</body>
+</html>

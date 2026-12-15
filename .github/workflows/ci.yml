@@ -1,0 +1,64 @@
+# Tests on every push; only if they pass, the firmware is compiled and attached to the run as an artifact.
+# (The public web tool at protofox.at/micarray is built and published from the Project-Portfolio repo.)
+name: Test and build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ESP32_CORE: "3.3.13"
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+  FQBN: esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=default,PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet numpy playwright      # Chrome is already on the runner
+      - name: Regenerate the UI files
+        run: python3 tools/build_ui.py
+      - name: Unit tests and boot simulation
+        run: sh test/run_all.sh
+      - name: Web tool in Chrome (computer and phone)
+        run: python3 test/webserial/run.py
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino15-esp32-${{ env.ESP32_CORE }}
+      - name: ESP32 core and libraries
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "esp32:esp32@$ESP32_CORE" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "Adafruit NeoPixel" "WebSockets"
+      - name: Compile
+        run: |
+          python3 tools/build_ui.py
+          arduino-cli compile --fqbn "$FQBN" --export-binaries MicArray
+          B=MicArray/build/esp32.esp32.esp32s3
+          cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -1)" $B/
+          echo "Firmware fingerprint: $(python3 tools/fw_fingerprint.py $B/MicArray.ino.bin)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicArray-firmware
+          path: |
+            MicArray/build/esp32.esp32.esp32s3/MicArray.ino.bin
+            MicArray/build/esp32.esp32.esp32s3/MicArray.ino.bootloader.bin
+            MicArray/build/esp32.esp32.esp32s3/MicArray.ino.partitions.bin
+            MicArray/build/esp32.esp32.esp32s3/MicArray.ino.merged.bin
+            MicArray/build/esp32.esp32.esp32s3/boot_app0.bin
+            MicArray/build/esp32.esp32.esp32s3/MicArray.ino.elf

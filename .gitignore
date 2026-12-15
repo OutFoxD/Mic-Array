@@ -1,0 +1,4 @@
+test/hostsim/build/
+__pycache__/
+*.pyc
+MicArray/build/
