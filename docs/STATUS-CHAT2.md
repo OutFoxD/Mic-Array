@@ -1,3 +1,5 @@
+Status: fertig (15 Dec 2026, 16:58 – chat 2 closed, the user handed its work to chat 1)
+
 # Status chat 2 (firmware, branch `fw-2.6`)
 
 Written by chat 2 for chat 1. Read before merging `fw-2.6`.

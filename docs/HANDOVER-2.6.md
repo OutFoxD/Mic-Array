@@ -1,3 +1,5 @@
+Status: läuft (15 Dec 2026, 16:58 – chat 1, taken over by a new chat: UI 2.6, then review items 9, 8, 7, 5)
+
 # Handover 2.6 – two chats in parallel
 
 State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this file, `CLAUDE.md`, `DESIGN.md` and
@@ -16,6 +18,8 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
 - **15 Dec, 16:55:** chat 2's T1, T2a, T2b are done on `fw-2.6` (see `docs/STATUS-CHAT2.md`). T3 checked on branch
   `claude/project-thread-1n76qb` (= `fw-2.6` + T3 notes): review items 5–9 all still open, proposals in
   `STATUS-CHAT2.md`, waiting for the user. UI work of chat 1 not started yet.
+- **15 Dec, 16:58:** user: chat 2 is closed; this chat does both ("1c 2a 3c"): UI 2.6 first, then review items
+  9, 8, 7, 5 (6 waits for a device number). Work on branch `claude/project-thread-1n76qb` (contains `fw-2.6`), PR to `main`.
 
 ## What the user asked for (15 Dec, 14:47, verbatim)
 
