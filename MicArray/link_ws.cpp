@@ -91,6 +91,59 @@ static bool radioMode(wifi_mode_t m) {
   return ok;
 }
 
+// ---- Verbindungsdetails für status.wifi ----
+// Scheitert ein Verbindungsversuch oder reißt die Verbindung ab, meldet der Treiber den Grund
+// (ARDUINO_EVENT_WIFI_STA_DISCONNECTED). Der Handler läuft im Ereignis-Task des Arduino-Kerns: er merkt sich nur
+// zwei Zahlen, ausgewertet wird im WLAN-Task.
+static volatile uint16_t evReason = 0;
+static volatile uint32_t evCount = 0;
+static void onStaDisconnected(WiFiEvent_t, WiFiEventInfo_t info) {
+  evReason = info.wifi_sta_disconnected.reason;
+  evCount = evCount + 1;
+}
+
+static bool hadLink = false;                // verbunden gewesen, die Trennung ist noch nicht gemeldet
+
+static void readAp(WifiAp& a) {             // Daten des verbundenen WLANs vom Treiber (außerhalb der Sperre)
+  snprintf(a.ssid, sizeof(a.ssid), "%s", WiFi.SSID().c_str());
+  snprintf(a.ip, sizeof(a.ip), "%s", WiFi.localIP().toString().c_str());
+  snprintf(a.gw, sizeof(a.gw), "%s", WiFi.gatewayIP().toString().c_str());
+  snprintf(a.bssid, sizeof(a.bssid), "%s", WiFi.BSSIDstr().c_str());
+  a.rssi = (int8_t)WiFi.RSSI();
+  a.channel = (uint8_t)WiFi.channel();
+}
+
+// Verbindung steht / ist weg: Zeiten und Zähler nachführen, dann G.wifiUp setzen
+static void noteLink(bool up) {
+  WifiAp a; if (up) readAp(a);
+  uint32_t now = millis();
+  portENTER_CRITICAL(&G.wifiMux);
+  WifiLink& w = G.wifi;
+  if (up) { w.ap = a; w.upMs = now; w.tries = 0; }
+  else if (w.up) { w.wasDown = true; w.downMs = now; }
+  w.up = up;
+  portEXIT_CRITICAL(&G.wifiMux);
+  if (up) hadLink = true;
+  G.wifiUp = up;
+}
+
+// Gemeldete Trennungen auswerten. Die erste nach einer Verbindung ist der Abriss, jede weitere ein gescheiterter Versuch.
+// ASSOC_LEAVE (8) ohne Verbindung kommt von uns selbst (WiFi.disconnect() während der Suche) und zählt nicht.
+static void takeDisconnects(uint32_t* seen) {
+  uint32_t ev = evCount;
+  if (ev == *seen) return;
+  uint32_t n = ev - *seen; *seen = ev;
+  uint16_t r = evReason;
+  if (r == 8 && !hadLink) return;
+  if (hadLink) { hadLink = false; n--; }
+  portENTER_CRITICAL(&G.wifiMux);
+  uint16_t was = G.wifi.reason;
+  G.wifi.reason = r;
+  G.wifi.tries = (uint16_t)std::min<uint32_t>(G.wifi.tries + n, 9999);
+  portEXIT_CRITICAL(&G.wifiMux);
+  if (r != was) { char t[60]; dlog("# WLAN \"%s\": %s (Code %u)\n", S.wifiSsid, wifiReasonText(r, t, sizeof(t)), (unsigned)r); }
+}
+
 static volatile uint8_t reconf = 0;         // von wsLinkReconfigure(), abgearbeitet im WLAN-Task
 static portMUX_TYPE reconfMux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t takeReconf() { portENTER_CRITICAL(&reconfMux); uint8_t r = reconf; reconf = 0; portEXIT_CRITICAL(&reconfMux); return r; }
@@ -109,14 +162,20 @@ static void netTask(void*) {
   uint32_t lastTry = 0, lastApPoll = 0;
   uint32_t finishedSession = 0;               // diese Aufnahme ist beim Server abgeschlossen
   uint32_t lastStatus = 0;
+  static bool evRegistered = false;           // Handler nur einmal anmelden (der Task kann neu starten)
+  uint32_t seenEv = evCount, lastApRead = 0;
 
   while (runNet) {
     // ---- geänderte Einstellungen übernehmen ----
     uint8_t rc = takeReconf();
     if ((rc & (NET_WIFI | NET_SERVER)) && wsOn) { ws.disconnect(); wsOn = false; G.cloud = false; }
+    if (rc & NET_WIFI) {                      // Fehlversuche und Grund galten den alten Zugangsdaten
+      portENTER_CRITICAL(&G.wifiMux); G.wifi.tries = 0; G.wifi.reason = 0; portEXIT_CRITICAL(&G.wifiMux);
+    }
     if ((rc & NET_WIFI) && staOn) {
       WiFi.disconnect(false);                 // mit den neuen Zugangsdaten neu verbinden (unten)
-      staOn = false; G.wifiUp = false;
+      staOn = false; noteLink(false);
+      hadLink = false;                        // die Trennung (ASSOC_LEAVE) haben wir selbst ausgelöst
       dlog("# WLAN: neue Zugangsdaten – verbinde mit \"%s\"\n", S.wifiSsid);
     }
     if (rc & (NET_WIFI | NET_SERVER)) wsPending = true;     // Server neu verbinden, sobald das WLAN steht
@@ -139,15 +198,22 @@ static void netTask(void*) {
       if (!apOn && !radioMode(WIFI_STA)) continue;
       WiFi.setSleep(G.bleState == 1);         // ohne BLE: kein Modem-Schlaf, gleichmäßiger Durchsatz fürs Audio
                                               // (mit BLE verlangt die Funk-Koexistenz den Modem-Schlaf)
+      if (!evRegistered) { WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED); evRegistered = true; }
       WiFi.begin(S.wifiSsid, S.wifiPass);
       staOn = true; lastTry = millis();
     }
     if (!webOn && (apOn || staOn)) { webBegin(); webOn = true; }
 
+    takeDisconnects(&seenEv);
     bool up = staOn && WiFi.status() == WL_CONNECTED;
     if (up != G.wifiUp) {
-      G.wifiUp = up;
+      noteLink(up);
+      lastApRead = millis();
       if (up) dlog("# WLAN: %s  ->  http://%s.local  (%s)\n", S.wifiSsid, hostName(), WiFi.localIP().toString().c_str());
+    } else if (up && millis() - lastApRead > 1000) {   // Signal, Adresse, Zugangspunkt (Roaming) laufend nachführen
+      lastApRead = millis();
+      WifiAp a; readAp(a);
+      portENTER_CRITICAL(&G.wifiMux); G.wifi.ap = a; portEXIT_CRITICAL(&G.wifiMux);
     }
     G.wifiSearching = staOn && !up;
     G.apUp = apOn;
@@ -250,7 +316,8 @@ static void netTask(void*) {
   }
   webStop();
   if (wsOn) ws.disconnect();
-  G.cloud = false; G.wifiUp = false; G.wifiSearching = false; G.apUp = false; G.apClients = 0;
+  noteLink(false);
+  G.cloud = false; G.wifiSearching = false; G.apUp = false; G.apClients = 0;
   MDNS.end();
   WiFi.softAPdisconnect(true);
   WiFi.disconnect(true);

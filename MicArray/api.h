@@ -24,3 +24,6 @@ size_t apiLevels(char* out, size_t len);      // Pegel je Mic (letzte ~250 ms) â
 size_t apiDiagText(char* out, size_t len);
 void   urlDecode(char* s);                   // in place
 const char* hostName();                      // "micarray-3f2a" -> http://micarray-3f2a.local
+// Warum die Verbindung zum WLAN abriss / nicht zustande kam (wifi_err_reason_t), kurz auf Deutsch; 0 = "".
+// Unbekannte Codes: "Getrennt (Code n)" in buf.
+const char* wifiReasonText(uint16_t reason, char* buf, size_t n);

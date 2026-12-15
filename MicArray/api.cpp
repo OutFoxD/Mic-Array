@@ -30,18 +30,44 @@ const char* hostName() {                       // "micarray-3f2a" (für http://m
 
 static void micCount(int* good, int* alive);
 
+// Codes aus ESP-IDF 5.5 (esp_wifi_types_generic.h, Tabelle „Wi-Fi Reason Code“ im WLAN-Leitfaden)
+const char* wifiReasonText(uint16_t r, char* buf, size_t n) {
+  switch (r) {
+    case 0:   return "";
+    case 2:                                   // AUTH_EXPIRE (beim Verbinden: Anmeldung läuft in die Zeitüberschreitung)
+    case 15:                                  // 4WAY_HANDSHAKE_TIMEOUT – laut ESP-IDF: falsches Passwort
+    case 204: return "Passwort falsch?";      // HANDSHAKE_TIMEOUT (dasselbe, ESP-eigener Code)
+    case 201: return "Netz nicht gefunden";   // NO_AP_FOUND
+    case 202: return "Anmeldung abgelehnt";   // AUTH_FAIL
+    case 5:   return "Router lässt keine weiteren Geräte zu";   // ASSOC_TOOMANY
+    case 203: return "Router lehnt die Verbindung ab";          // ASSOC_FAIL
+    case 205: return "Verbindung fehlgeschlagen";               // CONNECTION_FAIL
+    case 3:   return "Vom Router getrennt";   // AUTH_LEAVE
+    case 8:   return "Vom Gerät getrennt";    // ASSOC_LEAVE (esp_wifi_disconnect)
+    case 4:                                   // DISASSOC_DUE_TO_INACTIVITY
+    case 200: return "Verbindung abgerissen (Signal zu schwach?)";   // BEACON_TIMEOUT
+    case 210: return "Verschlüsselung passt nicht";             // NO_AP_FOUND_W_COMPATIBLE_SECURITY
+    case 211: return "Netz zu schwach verschlüsselt";           // NO_AP_FOUND_IN_AUTHMODE_THRESHOLD (mind. WPA2)
+    case 212: return "Signal zu schwach";                       // NO_AP_FOUND_IN_RSSI_THRESHOLD
+  }
+  snprintf(buf, n, "Getrennt (Code %u)", (unsigned)r);
+  return buf;
+}
+
+static long secsSince(uint32_t ms) { return (long)((millis() - ms) / 1000); }
+
 size_t apiStatus(char* out, size_t len) {
-  char name[100], ssid[80], saved[80], url[260], file[110], src[40], ip[20] = "";
+  char name[100], ssid[80], saved[80], url[260], file[110], src[40], rtxt[60], rj[80];
   jstr(saved, sizeof(saved), S.wifiSsid);
   int micsGood, micsAlive; micCount(&micsGood, &micsAlive);
   jstr(name, sizeof(name), S.name);
-  String cur = G.wifiUp ? WiFi.SSID() : String("");
-  jstr(ssid, sizeof(ssid), cur.c_str());
+  WifiLink wl = wifiLinkCopy();                // gesammelt vom WLAN-Task
+  if (!wl.up) wl.ap = WifiAp();                // Daten des WLANs nur, solange verbunden
+  jstr(ssid, sizeof(ssid), wl.ap.ssid);
   jstr(url, sizeof(url), S.wsUrl);
   jstr(file, sizeof(file), G.recording ? G.fileName : "");
   jstr(src, sizeof(src), G.calSource);
-  if (G.wifiUp) strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
-  int rssi = G.wifiUp ? WiFi.RSSI() : 0;
+  jstr(rj, sizeof(rj), wifiReasonText(wl.reason, rtxt, sizeof(rtxt)));
   ClipsInfo ci; clipsInfo(&ci);
   return snprintf(out, len,
     "{\"device\":\"%s\",\"name\":%s,\"fw\":\"%s\",\"uptime\":%lu,\"batt_mv\":%u,\"usb\":%s,\"chg\":%s,\"usb_host\":%s,"
@@ -49,7 +75,8 @@ size_t apiStatus(char* out, size_t len) {
     "\"cal\":{\"ok\":%s,\"on\":%s,\"waiting\":%s,\"src\":%s,\"offset\":%d,\"trim\":[%.2f,%.2f,%.2f,%.2f],\"tilt\":%.2f,\"noise\":%.1f},"
     "\"mics\":{\"good\":%d,\"alive\":%d,\"of\":%d},"
     "\"cloud\":%s,\"ws_enable\":%s,\"ws_url\":%s,"
-    "\"wifi\":{\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\"},"
+    "\"wifi\":{\"up\":%s,\"ssid\":%s,\"saved\":%s,\"searching\":%s,\"rssi\":%d,\"ip\":\"%s\",\"host\":\"%s.local\","
+    "\"channel\":%u,\"bssid\":\"%s\",\"gw\":\"%s\",\"since_s\":%ld,\"tries\":%u,\"reason\":%u,\"reason_text\":%s,\"down_s\":%ld},"
     "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
     "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu},"
     "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
@@ -61,7 +88,9 @@ size_t apiStatus(char* out, size_t len) {
     src, (int)G.calOffset, G.calTrimDb[0], G.calTrimDb[1], G.calTrimDb[2], G.calTrimDb[3], G.calTilt, G.noiseDbfs,
     micsGood, micsAlive, NUM_CH,
     tf(G.cloud), tf(S.wsEnable), url,
-    tf(G.wifiUp), ssid, saved, tf(!G.wifiUp && G.wifiSearching), rssi, ip, hostName(),
+    tf(wl.up), ssid, saved, tf(!wl.up && G.wifiSearching), (int)wl.ap.rssi, wl.ap.ip, hostName(),
+    (unsigned)wl.ap.channel, wl.ap.bssid, wl.ap.gw, wl.up ? secsSince(wl.upMs) : -1L, (unsigned)wl.tries, (unsigned)wl.reason, rj,
+    wl.wasDown ? secsSince(wl.downMs) : -1L,
     tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
     tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb,
     tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream),
@@ -330,6 +359,13 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
   if (healthState(M_BLE) == ModState::Failed) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
   if (healthState(M_WIFI) == ModState::Failed) hint(v, "WLAN: %s – das Gerät läuft ohne WLAN.", healthNote(M_WIFI));
   {
+    WifiLink wl = wifiLinkCopy();
+    if (!wl.up && wl.tries >= 3 && wl.reason && S.wifiSsid[0]) {
+      char t[60];
+      hint(v, "WLAN „%s“: %s – %u Versuche", S.wifiSsid, wifiReasonText(wl.reason, t, sizeof(t)), (unsigned)wl.tries);
+    }
+  }
+  {
     uint32_t freeKb = ESP.getFreeHeap() >> 10;            // interner Arbeitsspeicher (WLAN, Bluetooth, Verbindungen)
     if (freeKb < LOW_HEAP_KB)
       hint(v, "Nur %lu kB Arbeitsspeicher frei%s – WLAN-Verbindungen können abbrechen.", (unsigned long)freeKb,
@@ -454,13 +490,14 @@ size_t apiDiag(char* out, size_t len, bool full) {
         isnan(G.chipTempC) ? "null" : String(G.chipTempC, 1).c_str());
   }
   char wt[120], wj[160]; jstr(wj, sizeof(wj), wifiText(wt, sizeof(wt)));
+  WifiLink wl = wifiLinkCopy();
   add("\"sys\":{\"chip\":\"%s\",\"rev\":%d,\"mhz\":%lu,\"flash_mb\":%lu,\"psram_kb\":%lu,\"psram_free_kb\":%lu,\"heap_free_kb\":%lu,\"heap_min_kb\":%lu,"
       "\"heap_block_kb\":%lu,\"wifi\":%s,\"ap\":%s,\"ap_clients\":%u,\"rssi\":%d,\"ble\":%s},",
       ESP.getChipModel(), (int)ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz(), (unsigned long)(ESP.getFlashChipSize() >> 20),
       (unsigned long)(ESP.getPsramSize() >> 10), (unsigned long)(ESP.getFreePsram() >> 10),
       (unsigned long)(ESP.getFreeHeap() >> 10), (unsigned long)(ESP.getMinFreeHeap() >> 10), (unsigned long)heapBlockKb(),
       wj, tf(G.apUp), (unsigned)G.apClients,
-      G.wifiUp ? (int)WiFi.RSSI() : 0,
+      wl.up ? (int)wl.ap.rssi : 0,
       healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
       healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
   add("\"stacks\":[");

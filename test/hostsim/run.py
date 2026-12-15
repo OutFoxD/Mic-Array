@@ -676,6 +676,64 @@ def einrichtungs_wlan_status_anzeige():
     a3 = b.replies["status"][0]["ap_info"]
     check(a3["why"] == 2 and 880 <= a3["closes_s"] <= 900, f"von Hand: {a3}", b)
 
+# ---------------- WLAN: Verbindungsdetails im Status (2.6) ----------------
+@scenario
+def wlan_verbindungsinfo():
+    W = ("up", "ssid", "saved", "searching", "rssi", "ip", "host", "channel", "bssid", "gw", "since_s", "tries", "reason",
+         "reason_text", "down_s")
+    def wifi(b, i):
+        w = b.replies["status"][i]["wifi"]
+        check(all(k in w for k in W), f"Felder fehlen: {sorted(set(W) - set(w))}", b)
+        return w
+    # verbunden: alles ausgefüllt, since_s wächst. SSID mit Anführungszeichen und Umlaut – JSON muss gültig bleiben.
+    ssid = 'Fox "Büro"'
+    d = Dev(nvs={"cfg/ssid": ssid, "cfg/idle": "0"})
+    b = d.boot(f"net:{ssid}", reset="deepsleep", wake="tap", run_ms=16000, cmds="8000:@status|14000:@status|14500:@diag")
+    w1, w2 = wifi(b, 0), wifi(b, 1)
+    check(w1["up"] and w1["ssid"] == ssid and w1["ip"] == "10.0.0.23" and w1["gw"] == "10.0.0.1" and w1["channel"] == 6
+          and re.fullmatch(r"([0-9A-F]{2}:){5}[0-9A-F]{2}", w1["bssid"]) and w1["rssi"] == -58, f"verbunden: {w1}", b)
+    check(0 <= w1["since_s"] <= 8 and 3 <= w2["since_s"] - w1["since_s"] <= 9, f"since_s wächst nicht: {w1['since_s']} → {w2['since_s']}", b)
+    check(w1["tries"] == 0 and w1["reason"] == 0 and w1["reason_text"] == "" and w1["down_s"] == -1 and not w1["searching"],
+          f"verbunden, nie getrennt: {w1}", b)
+    check(b.diag()["sys"]["rssi"] == -58, "Diagnose: Signal fehlt: " + str(b.diag()["sys"]), b)
+    save("status_wlan_verbunden", b.replies["status"][1])
+    # falsches Passwort: Grund 15, Fehlversuche zählen, Hinweis in der Diagnose. Dann das richtige: verbunden, Zähler 0.
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/wpass": "falsch", "cfg/idle": "0"})
+    b = d.boot("net:Heim,net_badpass:richtig", reset="deepsleep", wake="tap", run_ms=32000,
+               cmds="10000:@status|20000:@status|20500:@diag|21000:@set wifi_pass=richtig|30000:@status")
+    w1, w2, w3 = wifi(b, 0), wifi(b, 1), wifi(b, 2)
+    for w in (w1, w2):
+        check(not w["up"] and w["searching"] and w["reason"] == 15 and w["reason_text"] == "Passwort falsch?"
+              and w["since_s"] == -1 and w["down_s"] == -1 and w["ip"] == "" and w["ssid"] == "" and w["channel"] == 0,
+              f"falsches Passwort: {w}", b)
+    check(w1["tries"] >= 1 and w2["tries"] >= 3 and w2["tries"] > w1["tries"], f"Fehlversuche zählen nicht: {w1['tries']} → {w2['tries']}", b)
+    hints = [h for h in b.diag()["hints"] if h.startswith("WLAN „Heim“: Passwort falsch? – ")]
+    check(hints and re.search(r"– \d+ Versuche$", hints[0]), "Hinweis fehlt: " + str(b.diag()["hints"]), b)
+    check(w3["up"] and w3["tries"] == 0 and w3["reason"] == 0, f"nach dem richtigen Passwort: {w3}", b)
+    save("status_wlan_passwort", b.replies["status"][1])
+    # Netz verschwindet von 10 bis 24 s: Abriss (200), dann „nicht gefunden“ (201), sucht, down_s zählt ab dem Abriss.
+    # Kommt es zurück: verbunden, Fehlversuche wieder 0, der letzte Grund und down_s bleiben (Verlauf).
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0"})
+    b = d.boot("net:Heim,net_gone:10000+14000", reset="deepsleep", wake="tap", run_ms=36000,
+               cmds="8000:@status|16000:@status|22000:@status|34000:@status")
+    w1, w2, w3, w4 = (wifi(b, i) for i in range(4))
+    check(w1["up"] and w1["down_s"] == -1, f"vor dem Abriss: {w1}", b)
+    check(not w2["up"] and w2["searching"] and w2["reason"] == 201 and w2["reason_text"] == "Netz nicht gefunden"
+          and w2["since_s"] == -1 and 4 <= w2["down_s"] <= 8 and w2["tries"] >= 1 and w2["ip"] == "", f"Netz weg: {w2}", b)
+    check(w3["down_s"] > w2["down_s"] and w3["tries"] > w2["tries"], f"down_s / tries zählen nicht weiter: {w2} → {w3}", b)
+    check(w4["up"] and w4["tries"] == 0 and w4["reason"] == 201 and 0 <= w4["since_s"] <= 12 and 20 <= w4["down_s"] <= 28,
+          f"Netz wieder da: {w4}", b)
+    check(b.has('WLAN "Heim": Verbindung abgerissen'), "Abriss nicht im Protokoll", b)
+    save("status_wlan_weg", b.replies["status"][1])
+    # Unsere eigene Trennung (Handy kommt ins Einrichtungs-WLAN, die Suche bricht ab) ist kein Grund: bleibt 201
+    d = Dev(nvs={"cfg/ssid": "Weg", "cfg/idle": "0"})
+    b = d.boot("phone:31000+60000", run_ms=70000, speed=100, cmds="60000:@status")
+    w = wifi(b, 0)
+    check(b.has("Grund 8") and w["reason"] == 201 and not w["up"], f"eigene Trennung überschreibt den Grund: {w}", b)
+    # klein bleiben: der Status wird alle 2 s über USB und WLAN abgefragt
+    n = len(json.dumps(b.replies["status"][0]["wifi"], ensure_ascii=False).encode())
+    check(n < 420, f"status.wifi ist {n} Byte groß", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:
