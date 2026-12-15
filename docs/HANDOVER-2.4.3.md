@@ -43,8 +43,9 @@ the setup hotspot needs the RAM. Cause (2) was therefore **not** worked on (see 
 | JSON replies over HTTP | copied into a `String` (up to 4 kB) | sent straight from the buffer (`send_P`) | up to 4 kB peak |
 | `DiagView` per diagnostics request | ~1.5 kB internal heap | PSRAM | ~1.5 kB peak |
 
-**About 38 kB permanently, plus ~5 kB at peaks.** These numbers are estimated from buffer sizes; the real gain still has
-to be read on the device.
+**About 38 kB permanently, plus ~5 kB at peaks.** The static part is confirmed by the compiler (CI build of this branch):
+"Global variables use" went from **82,448 bytes (2.4.2) to 61,368 bytes**, i.e. −21 kB. The other ~17 kB (audio work
+buffers, DMA) are allocated at runtime and still have to be read on the device.
 
 The DMA reduction is the only change with a trade-off: the audio task now has 100 ms of slack instead of 160 ms before
 blocks are lost (e.g. while flash is written). Losses are now counted (see below), so this can be checked.
@@ -71,7 +72,7 @@ blocks are lost (e.g. while flash is written). Losses are now counted (see below
 - Simulator fix (pre-existing flake): a run could end after a command line was *read* but before it was *executed*, so
   `einstellungen_wirken_ohne_neustart` failed now and then on GitHub (also on 2.4.1). A line now only counts as done once
   the firmware polls for input again.
-- Not checked locally: compiling for the ESP32-S3 (no Arduino core here). CI on this branch compiles it.
+- CI on this branch: tests and the ESP32-S3 build pass (Arduino-ESP32 3.3.13). Firmware fingerprint `1bacd059f`.
 
 Files: `MicArray/{config.h, settings.*, MicArray.ino, link_ble.cpp, api.cpp, audio.*, web.cpp, link_usb.cpp, shared.h}`,
 the `xTaskCreate` lines in `calib/leds/link_ws/storage.cpp`, `web/ui.html` (+ generated `web_ui.h`, `webtool/index.html`,
