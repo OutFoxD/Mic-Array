@@ -72,7 +72,7 @@ blocks are lost (e.g. while flash is written). Losses are now counted (see below
 - Simulator fix (pre-existing flake): a run could end after a command line was *read* but before it was *executed*, so
   `einstellungen_wirken_ohne_neustart` failed now and then on GitHub (also on 2.4.1). A line now only counts as done once
   the firmware polls for input again.
-- CI on this branch: tests and the ESP32-S3 build pass (Arduino-ESP32 3.3.13). Firmware fingerprint `1bacd059f`.
+- CI on this branch: tests and the ESP32-S3 build pass (Arduino-ESP32 3.3.13). Flash the firmware artifact of the newest run on this branch.
 
 Files: `MicArray/{config.h, settings.*, MicArray.ino, link_ble.cpp, api.cpp, audio.*, web.cpp, link_usb.cpp, shared.h}`,
 the `xTaskCreate` lines in `calib/leds/link_ws/storage.cpp`, `web/ui.html` (+ generated `web_ui.h`, `webtool/index.html`,
