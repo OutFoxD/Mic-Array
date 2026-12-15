@@ -1,0 +1,124 @@
+# Handover 2.6 – two chats in parallel
+
+State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this file, `CLAUDE.md`, `DESIGN.md` and
+`README.md` (Architecture, Interfaces, Tests) first.**
+
+## Where things stand
+
+- **2.5.0 is live** on protofox.at/micarray (Project-Portfolio commit `225342c`, firmware fingerprint `5a0aa522e`), built
+  from Mic-Array `main` at `2cc658f`. The user runs 2.5.0 on the board.
+- On the device it works: USB connection, device menu, Wi-Fi (`ptse-fox`, 10.165.86.197), short clips (3 clips recorded
+  and listed). It shows **"Kein Mikrofon liefert Ton"** (level −150 dBFS = every mic delivers exactly 0) – not yet
+  investigated, the user hasn't sent the Diagnose tab yet. Don't change firmware for this without the Diagnose output.
+- Tests on `main`: `sh test/run_all.sh` → 52 simulator scenarios, unit tests, receiver: all pass;
+  `python3 test/webserial/run.py` → 46 browser scenarios pass. Mic-Array CI ("Test and build") green.
+
+## What the user asked for (15 Dec, 14:47, verbatim)
+
+> das wlan setting ist unintuitiv und gibt keine infos über die verbindung
+> beim verbundenen gerät oben sollten geräte mit einem mistkübel icon löschbar sein
+> intuitiv hätte ich die kurzaufnahmen einfach als ein teil der normalen aufnahme starten gesehen und nicht als eigenen punkt
+> check das ganze UI und mach alles zu toggles / vereinheitliche das UI
+> recherchiere guidelines oder resourcen für ai zur UI modellierung
+> gib gern einige tasks an den 2. chat, dass es schneller geht
+
+The research result is `DESIGN.md` (UI rules + tokens, with sources). Some design questions went back to the user
+(see "Waiting for the user"); nothing that depends on them is started yet.
+
+## Who does what
+
+| | Chat 1 (UI, releases) | Chat 2 (firmware) |
+|---|---|---|
+| Files | `web/ui.html`, generated UI files, `test/webserial/*`, `DESIGN.md`, `README.md`, `docs/ANLEITUNG.md`, `web/aenderungen.md`, Project-Portfolio | `MicArray/*` (not `web_ui.h`), `test/hostsim/*`, `test/*_test.cpp`, `test/run_all.sh`, `docs/STATUS-CHAT2.md` |
+| Branch | `main` | **`fw-2.6`** (create it from `main`), push only there |
+| Version | bumps `FW_VERSION`, writes the changelog, merges `fw-2.6`, syncs Project-Portfolio, releases | never bumps the version, never pushes `main`, never touches Project-Portfolio |
+
+Chat 2 writes what it did, what it couldn't do and the new JSON fields into **`docs/STATUS-CHAT2.md`** on its branch
+(chat 1 reads it before merging). If chat 2 needs a UI change, write it there instead of editing `web/ui.html`.
+
+## Tasks for chat 2
+
+### T1 – Wi-Fi connection details in the status (start now)
+
+The Wi-Fi card says nothing about the connection. The UI (chat 1) will show a status line from these fields. Add them to
+`status.wifi` (`apiStatus` in `api.cpp`, values collected in the net task in `link_ws.cpp`, shared via `shared.h`):
+
+```json
+"wifi": { "up": true, "ssid": "ptse-fox", "saved": "ptse-fox", "searching": false, "rssi": -58, "ip": "10.165.86.197",
+          "host": "micarray-f0fe.local",
+          "channel": 6, "bssid": "AA:BB:CC:DD:EE:FF", "gw": "10.165.86.1",
+          "since_s": 734,          // seconds since connected, -1 if not connected
+          "tries": 0,              // failed connection attempts since the last success
+          "reason": 15,            // last disconnect reason (wifi_err_reason_t), 0 = none yet
+          "reason_text": "Passwort falsch?",   // German, short, for the UI (see below)
+          "down_s": -1 }           // seconds since the last disconnect, -1 = none since boot
+```
+
+- Get the reason from the Wi-Fi event `ARDUINO_EVENT_WIFI_STA_DISCONNECTED` (`info.wifi_sta_disconnected.reason`).
+  Register the handler once in the net task (`WiFi.onEvent`). Keep the handler tiny (store two numbers), it runs in the
+  event task.
+- German texts at least for: 2/15/204/205 handshake/auth → "Passwort falsch?", 201 "Netz nicht gefunden",
+  202 "Anmeldung abgelehnt", 203 "Router lässt keine weiteren Geräte zu", 8 "Vom Gerät getrennt", 4/200 "Verbindung
+  abgerissen (Signal zu schwach?)", others "Getrennt (Code n)". Check the codes against ESP-IDF 5.5 `esp_wifi_types.h`.
+- Diagnose: one more hint when `tries ≥ 3` with the reason text ("WLAN „x“: Passwort falsch? – 5 Versuche").
+- Simulator: extend the Wi-Fi mock (`test/hostsim/sim.cpp`, `mock/WiFi.h` – it has no `onEvent` yet) so a failing
+  connect fires the event with a reason. New `SIM_FAIL` keys, e.g. `net_badpass` (reason 15), `net_gone` already exists (→ 201). Add a scenario
+  `wlan_verbindungsinfo`: connected (fields filled, `since_s` grows), wrong password (`reason` 15, `tries` counts),
+  network gone (201, `searching`). Check that `@status` stays valid JSON in every state.
+- Don't make the status JSON much bigger than needed: it is polled every 2 s over USB and Wi-Fi.
+
+### T2 – Wait for the user's answers, then the firmware side of them
+
+See "Waiting for the user". Likely firmware work, depending on the answers:
+- Q1 a/b: normal recording also writes to the flash (`clips.cpp`): live clip as long as the recording, cut into ~30 s
+  files, oldest deleted first, the same reserves (768 kB flash, 512 kB PSRAM). A new setting key (e.g. `rec_flash`).
+- Q5 a: a setting `wifi_on` (station on/off without forgetting the credentials) in `settings.*` and `link_ws.cpp`.
+Chat 1 will write the decision into this file (section "Decisions") and push it to `main`; pull `main` into `fw-2.6`.
+
+### T3 – Small, independent (if time)
+
+- `README.md` lists review items 5–9 from `docs/HANDOVER-2.4.3.md` as open (firmware only). Look at them, write in
+  `docs/STATUS-CHAT2.md` which are still relevant – don't fix without asking the user (rule 1 below).
+
+## Tasks for chat 1 (not for chat 2)
+
+- Device menu: 🗑 per device → `port.forget()` (Web Serial) / `device.forget()` (WebUSB) + remove the stored name.
+- Unify the UI along `DESIGN.md`: all binary settings become switches; status line at the top of each card; Wi-Fi card
+  with connection state (uses T1's fields, with a fallback for 2.5.0).
+- Recording and clips together (after Q1). Browser tests for all of it. Docs, changelog, version 2.6.0, release.
+
+## Waiting for the user
+
+Asked on 15 Dec, 14:55 (numbered, the user answers like "1. b  2. a"):
+1. Short clips as part of the normal recording – a) always also saved in the device (last ~4 min kept), b) destinations
+   as switches under the record button (Server / SD / Im Gerät), c) keep separate, only in one card.
+2. Recording itself – a) a big switch, b) keep the button (it is an action), only settings become switches.
+3. Sliders with "0 = aus" (touch threshold, sleep after) – a) own switch + slider shown only when on, b) keep.
+4. Tabs – a) one tab "Aufnahmen" for device and SD recordings, b) keep.
+5. Wi-Fi – a) switch "Mit WLAN verbinden" (credentials stay), b) no switch, empty SSID = off as now.
+
+## Decisions
+
+(chat 1 fills this in when the user answers)
+
+## Rules from the user (keep them)
+
+1. "frag nächstes mal nach bzw gib mehrere proposals bevor du was änderst" – ask or give proposals before changing
+   behaviour. Questions **numbered**, options **lettered** (the user said letter+letter was confusing).
+2. "mehrere usb c ports hinten sind ein no go" (housing).
+3. "the Firmware must be testable with components disconnected / loops like this should not be possible by
+   architecture" – every part optional, startup guard, simulator scenario for each new failure mode.
+4. Run all tests and see **0 Fehler** before every push (a `&& grep` chain once pushed with failures – don't).
+
+## How to work here
+
+- Simulator: `sh test/hostsim/build.sh`, one scenario: `python3 test/hostsim/run.py <name>[,<name>…]` (prefix match),
+  all: `sh test/run_all.sh`. One boot by hand: `SIM_FAIL=… SIM_CMDS="1500:@status|3000:@diag" SIM_SPEED=20 SIM_RUN_MS=5000 test/hostsim/build/sim`
+  (see the top of `sim.cpp` and `run.py` for all `SIM_*` variables and `SIM_FAIL` keys).
+- Timing in scenarios: the clip task mounts the flash only after no other part has been starting for 1 s, and the first
+  mount formats (2 s simulated). Commands that need the flash: not before ~6 s, or the run is flaky on CI.
+- Before pushing, run the timing-sensitive scenarios once on one core too: `taskset -c 0 python3 test/hostsim/run.py …`.
+- The firmware itself is compiled by CI on every push (Mic-Array "Test and build" also on branches). Locally there is no
+  ESP32 toolchain (downloading arduino-cli was refused in chat 1's sandbox – don't work around that).
+- Network in chat 1's sandbox: GitHub only (gh CLI works). Deleting remote branches failed there – don't retry.
+- Leftover branches nobody needs: Mic-Array `v2.4`, `bt-off-memory`; Project-Portfolio `micarray-2.3`.
