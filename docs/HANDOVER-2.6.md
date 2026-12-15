@@ -1,4 +1,4 @@
-Status: fertig (15 Dec 2026, 18:10 – 2.6.0 merged to `main` (PR 1, `57ecfcc`) and live on protofox.at (Project-Portfolio `3d9850d`); item 6 waits for a device number)
+Status: fertig (15 Dec 2026, 18:45 – branch `claude/project-thread-82qba0` = 2.6.1 (`claude/project-thread-u5nwty`) + 2.6.0 release notes (`claude/project-thread-6m4wd9`), all tests 0 Fehler; waiting for the user's go to release 2.6.1)
 
 # Handover 2.6 – two chats in parallel
 
@@ -218,6 +218,14 @@ auch die pegel responsiveness auf der main status seite". Branch `claude/project
   mark = peak, "übersteuert" when a mic clipped. Browser tests `pegel_4x_pro_sekunde`, `klatscher_abgelehnt_grund`.
 - **Open:** release 2.6.1 (merge, Project-Portfolio) once the user says so; if claps still fail, ask for the Diagnose
   log line "Kalibrierung abgelehnt: …" (now with correlations). Check the 100 ms bursts (Wi-Fi power?).
+
+### 15 Dec, 18:45 – handover thread
+
+- The 2.6.1 branch (`claude/project-thread-u5nwty`) and the 2.6.0 release notes (`claude/project-thread-6m4wd9`) had
+  split; both merged without conflicts on **`claude/project-thread-82qba0`** (the 2.6.1 chat left its status line on
+  „läuft“ – nothing of it changed here). Tests: `sh test/run_all.sh` ALLES OK, `python3 test/webserial/run.py` 0 Fehler.
+  Not on the board. Next: release 2.6.1 (PR to `main`, Project-Portfolio sync) after the user's go; then the 100 ms
+  bursts (proposals first).
 
 ## Rules from the user (keep them)
 
