@@ -67,7 +67,7 @@ The Wi-Fi card says nothing about the connection. The UI (chat 1) will show a st
   network gone (201, `searching`). Check that `@status` stays valid JSON in every state.
 - Don't make the status JSON much bigger than needed: it is polled every 2 s over USB and Wi-Fi.
 
-### T2 – Wait for the user's answers, then the firmware side of them
+### T2 – the firmware side of the user's answers (see "Decisions")
 
 See "Waiting for the user". Likely firmware work, depending on the answers:
 - Q1 a/b: normal recording also writes to the flash (`clips.cpp`): live clip as long as the recording, cut into ~30 s
@@ -99,7 +99,37 @@ Asked on 15 Dec, 14:55 (numbered, the user answers like "1. b  2. a"):
 
 ## Decisions
 
-(chat 1 fills this in when the user answers)
+User, 15 Dec 15:40: **1a, 2b, 3a, 4a, 5a**.
+
+1. **a – every recording is also saved in the device.** No separate clip button any more; "Letzte 15 s sichern" stays
+   as a small extra. Recordings longer than the free flash keep their newest part.
+2. **b – the record button stays a button**; settings become switches.
+3. **a – switch + slider** for touch threshold and "Ausschalten nach": switch on/off, slider only visible when on.
+4. **a – one tab "Aufnahmen"** for recordings in the device and on the SD card (clip card leaves the status page).
+5. **a – switch "Mit WLAN verbinden"**: station on/off, the credentials stay.
+
+### Firmware for chat 2 (T2, now unblocked – after or alongside T1)
+
+- **T2a (decision 1):** `rec_on` also starts writing to the flash, `rec_off` (and sleep, low battery, restart) ends it.
+  Write the recording in segments of `CLIP_MAX_S` (30 s) so the oldest segment can be deleted while recording; the
+  reserves stay (768 kB flash, 512 kB PSRAM, `makeRoom()`), at most `CLIP_MAX_COUNT` files – raise it (9 MB ≈ 4.5 min
+  ≈ 9 segments, plus manual clips). Flash wear is fine (≈ 8000 h of recording at 32 kB/s on 9 MB with 100k cycles).
+  `clip_start`/`clip_stop` may stay as commands for old pages. Contract for the UI, in `@clips` / `/api/clips` entries:
+  `"rec": <session id, 0 = not part of a recording, e.g. "Letzte 15 s">, "part": <1..n>` – the UI groups by `rec` and
+  joins the parts for download. Keep the file names `clip_NNNN.ima` (old pages and `clipsValidName`). `status.clips`
+  gets `"rec": <session being written, 0 = none>`. Scenarios: long recording drops the oldest segments and never touches
+  the reserve, recording without flash/PSRAM still records to the other destinations, sleep/restart closes the segment.
+- **T2b (decision 5):** setting `wifi_on` (bool, default true, NVS key e.g. `wifion`) in `settings.*`, applied live in
+  `link_ws.cpp` (`wsLinkReconfigure`). Off = station disconnected and not retried, credentials kept; the setup Wi-Fi's
+  "saved Wi-Fi unreachable → open" rule must not fire while it is off. `status.wifi.on` (bool). Scenario: switching off
+  and on at run time, no setup Wi-Fi opened while off.
+
+### UI for chat 1 (decisions 1–5)
+
+Record button + destinations line on the status page; tab "Aufnahmen" with device recordings grouped by `rec` (parts
+joined on download, play, 🗑) and SD files; all binary settings as switches (DESIGN.md); switches with sliders for touch
+and sleep; Wi-Fi card with the connection line (T1 fields) and the "Mit WLAN verbinden" switch (T2b); 🗑 in the device
+menu (`forget()`). Fallbacks for 2.5.0 firmware.
 
 ## Rules from the user (keep them)
 
