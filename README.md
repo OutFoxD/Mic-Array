@@ -236,7 +236,8 @@ Two things must never fill up (`config.h`):
   otherwise the module reports an error and the rest of the device keeps running.
 
 Mounting runs in the clip task with its own start timeout (formatting the first time takes a while); a hang or failure only
-switches clips off. After a power loss the next start fixes the header sizes of the cut-off clip. Writing to the internal
+switches clips off. It waits until no other part is starting: the startup guard blocks every part that was starting when
+the device crashed, and a crash while Bluetooth starts must not block the clips too (the CI caught exactly that). After a power loss the next start fixes the header sizes of the cut-off clip. Writing to the internal
 flash stalls the CPU cache for a sector erase (~45 ms); the I²S driver's interrupt is IRAM-safe and 6 DMA blocks give
 100 ms of slack, and if blocks are lost anyway the clip's log line says how many.
 
@@ -358,7 +359,7 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
   memory, touch, the BOOT pin, the temperature sensor and Wi-Fi (networks that come and go, a phone on the setup
   Wi-Fi, a "driver" that keeps searching like the real one). The **whole firmware** runs on the PC under AddressSanitizer
-  and UBSan, 50–400× faster than real time. `run.py` runs 51 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  and UBSan, 50–400× faster than real time. `run.py` runs 52 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
   battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), setup Wi-Fi rules
   and the blue LED, no Wi-Fi search while a phone is on the setup Wi-Fi, touch (tap, hold, wet lid, wake, false wakes,
