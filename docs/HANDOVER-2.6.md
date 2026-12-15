@@ -208,8 +208,15 @@ auch die pegel responsiveness auf der main status seite". Branch `claude/project
   Cleared on success and on every new request. The rejection log line now has the correlation values too.
 - **Status level:** `@lvl` polled 4×/s on the status tab too (was only Diagnose/Lokalisierung); bar = loudest mic RMS,
   mark = peak, "übersteuert" when a mic clipped. Browser tests `pegel_4x_pro_sekunde`, `klatscher_abgelehnt_grund`.
-- **Open:** release 2.6.1 (merge, Project-Portfolio) once the user says so; if claps still fail, ask for the Diagnose
-  log line "Kalibrierung abgelehnt: …" (now with correlations). Check the 100 ms bursts (Wi-Fi power?).
+- **Clicks every ~100 ms:** the user found the cause (17:33): Wi-Fi modem sleep wakes the radio at every beacon, the
+  current surge is heard on all mics. Fix: `WiFi.setSleep(false)` (= `WIFI_PS_NONE`) and `WIFI_TX_POWER` 11 dBm
+  (`config.h`), applied in the net task after every radio start (AP and station). With Bluetooth running, coexistence
+  requires modem sleep – it stays on then (log says so). Scenario `wlan_funk_leise`.
+- **Released:** user 17:35 "mach das und geh mit 2.6.1 live" → PR 3 merged, Project-Portfolio synced.
+- **Open:** if claps still fail, ask for the Diagnose log line "Kalibrierung abgelehnt: …" (now with correlations).
+  If clicks remain with Bluetooth on, that is the coexistence modem sleep. CI flake seen once on PR 3:
+  `einstellungen_web_und_usb_gleichzeitig` got "lock busy" instead of "Ungültiger Wert" (USB waited > 2 s for the web
+  save on a loaded runner); passed locally 3× on one core – watch it.
 
 ## Rules from the user (keep them)
 
