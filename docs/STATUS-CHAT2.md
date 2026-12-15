@@ -184,4 +184,18 @@ scenarios pinned to one core: 0 Fehler. Not tested on the board; the real firmwa
 - README: Interfaces (`wifi_on`, `status.wifi.on`, `rec`/`part` in `@clips`, `status.clips.rec`, `kind: "rec"`),
   "Short clips in flash" (recordings in parts, `mrec` chunk, `CLIP_MAX_COUNT` 32), Tests: 58 scenarios.
 
-## T3 – not started
+## T3 – review items 5–9 (`docs/HANDOVER-2.4.3.md`): checked, nothing fixed (rule 1: ask first)
+
+Checked against `fw-2.6` (987ff05) on 15 Dec, 16:55. All five are still in the code.
+
+| # | Still there? | Where | Relevant now? | Proposal |
+|---|---|---|---|---|
+| 5 | yes | `AudioLog::read` (`audio.cpp`): `pos = w - safe / 2`, no counter | **more than before**: since T2a the flash copy is one more reader; when the flash writer falls > 45 s behind, a part silently gets a jump in the middle (the parts are joined for download, so the timeline gets shorter without notice) | `read()` returns the skipped frames per reader; sum per output (WLAN, USB, BLE, SD, Gerät) in `diag` and `status` (`skip_s`), Diagnose hint > 0 |
+| 6 | yes | `calib.cpp:228` `storeCal()` → NVS during the recording, right after the clap | **partly moot**: T2a writes and erases flash during *every* recording anyway (LittleFS, 29.9 s parts). If flash erases could drop I²S blocks, the overrun counter would show it on the first long recording now. Storing the calibration at `rec_off` is still cheap | first look at `diag` overruns after a long recording on the board; if 0, close the item; else move `storeCal` to `rec_off` and lower the clip writer's priority |
+| 7 | yes | `health.cpp`: crashes reset only after `STABLE_MS` (10 min), counter survives deep sleep | yes, unchanged; with short sessions (tap → record → sleep) three unrelated crashes still end in safe mode | reset on a clean sleep after ≥ 2 min uptime (`healthCleanSleep()` from `power.cpp`) + scenario |
+| 8 | yes | `api.cpp`: static `backup`/`backupTaken` shared by web and USB, no lock | yes; T2b added `wifiOn` to the compare, so a rollback by the other side could now also switch Wi-Fi off/on | mutex taken in the first `apiSetOne` and given back in `apiFinishSettings` (or one lock around `apiApplySettings` + the USB `set` path) + scenario with web and USB at the same time |
+| 9 | yes | `link_ws.cpp:51–55`: `s.indexOf("\"start\"")` | yes; any server text containing `"start"` (e.g. `{"type":"log","msg":"start"}`) starts a recording | parse `cmd` / `type` (small JSON key lookup, no library) + scenario with a decoy message |
+
+Order I would suggest: 9, 8, 7 (small, testable in the simulator), 5 (needs a status field → UI), 6 only after a device
+number. None of them is started – they change behaviour, so the user decides.
+
