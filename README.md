@@ -230,6 +230,9 @@ How the web tool connects:
   Android browsers only list Bluetooth devices in Web Serial. Both sit behind one `LINK` layer, so the rest of
   the page is identical. Every USB step has a time limit, and the step log under the connect button shows
   which step hung. iPhone/iPad can't do either and get a hint.
+- **Several boards:** the "Geräte ▾" menu in the header lists every granted port with the name the firmware reported
+  (remembered in the browser), switches with one tap, adds a board via the browser's picker, or disconnects (then no
+  auto-connect until you connect again). Auto-connect prefers the board used last.
 - A known device connects automatically: on page load, when it's plugged in, after a device restart and when
   the user returns to the page. If the firmware doesn't answer yet (booting, hung, flash mode), the page keeps asking,
   shows the last received lines with what they mean, opens the console, and offers a restart over the USB control lines
@@ -295,6 +298,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.4.2 | Web tool: device menu (switch between several boards, add, disconnect); names remembered per USB ID; auto-connect prefers the last used board |
 | 2.4.1 | Bluetooth automatic (only without saved Wi-Fi) – frees RAM; web tool keeps asking a booting device, console reachable without answers, "ESP neu starten" over the control lines, recognises flash mode / crash loops, leaves the COM socket's control lines alone |
 | 2.4.0 | Touch pad (GPIO14), BOOT button, chip temperature; setup Wi-Fi opens by itself after power-on and when the saved Wi-Fi is gone, without breaking phone connections; blue LED shows Wi-Fi |
 | 2.3.3 | Settings apply instantly; component states from what the parts deliver (mics), LEDs "unchecked"; I²C bus lock (diagnostics could read the main loop's sensor data) |
