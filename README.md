@@ -144,7 +144,7 @@ LEDs, Bluetooth, Wi-Fi (in `netTask`), the battery ADC, the touch pad, the BOOT 
 - A crash, watchdog reset (the loop watchdog is on: anything stuck for 5 s) or brownout **while a part is
   starting** → that part is skipped on the next boot. After a brownout, Wi-Fi and Bluetooth also stay off
   once, even if the RTC memory was lost.
-- 3 crashes without 10 min of stable running in between → **safe mode**: only USB/COM, settings and diagnostics.
+- 3 crashes without 10 min of stable running or (since 2.6) a clean sleep after ≥ 2 min in between → **safe mode**: only USB/COM, settings and diagnostics.
 - Cleared by power-off, the RESET button, new firmware (the guard is tied to the ELF SHA256) or `GUARD_CLEAR`.
 - Missing parts don't stop the device. Without the BMI160 and without a touch pad that has been touched at least once,
   it never goes to sleep, because nothing could wake it. A touch pad that wakes the device 3 times in a row without a
@@ -194,19 +194,36 @@ preflight the device never grants. The device's own page sets it.
 clap – only then does REC pulse), `mics` (`good` / `alive` of `of`, −1 = no measurement), `wifi.saved` (stored SSID, also
 when not connected) and `wifi.searching`, `ble_want` (Bluetooth enabled in the settings), `ap_info` – why the setup Wi-Fi is open (`why`: 0 closed, 1 no Wi-Fi saved, 2 by hand,
 3 after power-on, 4 saved Wi-Fi unreachable, 5 still in use), connected `clients`, `closes_s` / `opens_s` (seconds, −1 =
-not scheduled) – and `clips` (`ready`, `busy`, `rec_s`, `n`, `free_kb`).
+not scheduled) – and `clips` (`ready`, `busy`, `rec_s`, `n`, `free_kb`; since 2.6 `rec` = number of the recording
+being written to the flash, 0 = none).
+
+Since 2.6 `status.wifi` also carries the connection details: `on` (setting `wifi_on`), `channel`, `bssid`, `gw` (of the
+connected network, `0`/`""` otherwise), `since_s` (seconds connected, −1 = not connected), `tries` (failed attempts since
+the last connection or since new credentials were saved), `reason` (last disconnect reason, `wifi_err_reason_t`, kept
+after reconnecting), `reason_text` (German short text, e.g. "Passwort falsch?", "Netz nicht gefunden") and `down_s`
+(seconds since a working connection was lost, −1 = never since boot). `status.skip_s` (since 2.6): seconds of audio skipped
+since boot because an output (SD, server, USB, Bluetooth, device flash) fell more than 45 s behind; `diag.skips` has them
+per output (`sd`, `ws`, `usb`, `ble`, `flash`) and the diagnostics add a hint. Two settings changes at the same time (web
+and USB) are serialised; if the lock doesn't come within 2 s, `set` answers `{"ok":false,"error":"…"}` without `key`. The diagnostics add a hint when not connected
+and `tries ≥ 3` (`WLAN „Heim“: Passwort falsch? – 5 Versuche`). With `wifi_on` off, `scan` answers
+`{"ok":false,"error":"WLAN aus"}` if the radio hasn't started since boot.
+
+`clips` entries carry (since 2.6) `rec` (recording number = number of its first file, unique across restarts; 0 = not
+part of a recording: "last 15 s", `clip_start`/`clip_stop`, files from 2.5) and `part` (1…n); the top level adds `rec`,
+`part` and `kind` (`"rec"`, `"live"`, `"back"` or `""`) of the file being written.
 
 **Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble` (0 off = default, 2 on;
 `1`/"automatic" from 2.4.1–2.4.2 is stored as off. Bluetooth takes almost all internal RAM: measured 0 kB free with it, 82 kB
 without, and phones then fail to join the setup Wi-Fi), `sd`,
 `cal`, `rec_on_usb`, `idle_min`, `tap`, `touch` (threshold in %, 0 = off), `led`, `onboard_led`, `onboard_bright`, `tz`,
-`admin_pass`, `bench`.
+`admin_pass`, `bench`; since 2.6 `wifi_on` (connect to the saved Wi-Fi; off = station disconnected and not retried, SSID
+and password kept, the "saved Wi-Fi unreachable → open the setup Wi-Fi" rule doesn't fire).
 All of them take effect immediately; only a Bluetooth change that starts or stops it restarts the device.
 
 **WebSocket** (device → server, `ws_url`, optional `Authorization: Bearer <ws_token>`): text messages
 `{"type":"hello",…}`, `{"type":"rec","rec":true|false,"session","boot","start_frame"}`, status and
-calibration JSON. The binary messages are the audio packets. Server → device: `start`, `stop`, `sleep`,
-`identify`, `status`.
+calibration JSON. The binary messages are the audio packets. Server → device (since 2.6 read only from the top-level `cmd` field, else `type`, or a message that is just a JSON string):
+`{"cmd":"start"|"stop"|"sleep"|"identify"|"status"}` – any other text containing "start" does nothing.
 
 **BLE**: service `8e7f0001-4d41-4b45-9b51-4d4943415252`, audio notify `…0002`, commands `…0003`, status `…0004`.
 
@@ -220,7 +237,15 @@ allocated in PSRAM on first use (`TextBuf`, `bigAlloc`), and the web server send
 of copying it into a `String`. The diagnostics show free RAM, the largest free block, the lowest free stack per task since
 boot and lost DMA blocks per bus, so stacks and DMA depth can be tuned from real measurements.
 
-### Short clips in flash (since 2.5)
+### Short clips in flash (since 2.5) and recordings in parts (since 2.6)
+
+Since 2.6 **every recording** (`rec_on`, double tap, touch, `REC ON`, server `start`) is also written to the flash, from its
+first frame, in parts of 29.9 s (whole ADPCM blocks, so joined parts have no gap). Before each part the oldest files are
+deleted until a part plus the reserve fits – including earlier parts of the running recording, so a recording longer
+than the free flash keeps its newest part (9 MB ≈ 8 parts ≈ 4 min). Each file carries a RIFF chunk `mrec` (u32 rec, u16
+part) before `data` (76-byte header instead of 60; older pages and `ima.py` skip unknown chunks). "Last 15 s" and
+`clip_start` are refused during a recording (it is saved anyway). Sleep and restart wait up to 2 s for the part to be
+closed. The web page groups the parts by `rec` and joins them for listening and download.
 
 The 16 MB board uses the partition scheme `app3M_fat9M_16MB`; its 9 MB FAT partition holds the clips (no SD card needed).
 Clips are IMA-ADPCM, 4 bits per sample, 4 channels in one RIFF/WAVE file (format 0x11, 2048-byte blocks of 1017 frames,
@@ -230,7 +255,7 @@ decodes them itself and offers a normal 16-bit 4-channel WAV for download and a 
 Two things must never fill up (`config.h`):
 
 - **Flash**: before a clip starts, the oldest clips are deleted until room for the longest clip (30 s) plus
-  `CLIP_FLASH_RESERVE_KB` (768 kB) stays free, and at most `CLIP_MAX_COUNT` (24) clips are kept. While writing, the free
+  `CLIP_FLASH_RESERVE_KB` (768 kB) stays free, and at most `CLIP_MAX_COUNT` (32 since 2.6) clips are kept. While writing, the free
   space is checked about once per second and the clip ends at the reserve.
 - **PSRAM**: the clip task's buffers (~10 kB) are only taken if `CLIP_PSRAM_RESERVE_KB` (512 kB) stays free afterwards;
   otherwise the module reports an error and the rest of the device keeps running.
@@ -302,6 +327,16 @@ How the web tool connects:
   15 s", list with play (all mics or one), download as WAV, delete; download over USB in 2 kB chunks with three requests in
   flight. **Setup Wi-Fi** card under *System*: one status line (open/closed, why, clients, countdown), one switch, QR, name
   and code, explanation folded away; the printable label is only printed.
+- **New in 2.6** (rules in `DESIGN.md`): every on/off setting is a switch (Bluetooth too); dependent settings only show
+  while their switch is on (server address, board-LED brightness); touch threshold and "Automatisch ausschalten" are a
+  switch plus a slider (off = `0`, on = the last value, kept in `localStorage`). **WLAN** card: status line first
+  (Verbunden / Sucht … / Fehler / Aus with network, signal, channel, since when, reason and attempts; 2.5 firmware: the
+  old fields), switch "Mit WLAN verbinden", network and password only while it is on. Status page: record button plus a
+  line "Speichert in: Gerät · SD-Karte · Server" and a small "Letzte 15 s sichern" (blocked during a recording). Tab
+  **Aufnahmen**: card "Im Gerät" with the recordings grouped by `rec` (parts joined for listening and WAV download, 🗑
+  deletes all parts, the running one is marked „läuft“; 2.5 firmware keeps its record/stop button here) and card
+  "SD-Karte" (⬇ 🗑). Device menu: 🗑 per device forgets it (`port.forget()` / `USBDevice.forget()`, name removed; hidden
+  in browsers without `forget()`).
 - **Firmware versions and changelog:** the CI keeps the last 5 builds under `firmware/v/<version>/` (the four parts and a
   manifest each) and writes `firmware/versions.json` with the German changelog from `web/aenderungen.md`
   (`tools/fw_archive.py`). The web tool offers them in a version picker (older ones with a warning) and shows "Was ist
@@ -359,7 +394,7 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
   memory, touch, the BOOT pin, the temperature sensor and Wi-Fi (networks that come and go, a phone on the setup
   Wi-Fi, a "driver" that keeps searching like the real one). The **whole firmware** runs on the PC under AddressSanitizer
-  and UBSan, 50–400× faster than real time. `run.py` runs 52 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  and UBSan, 50–400× faster than real time. `run.py` runs 62 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
   battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), setup Wi-Fi rules
   and the blue LED, no Wi-Fi search while a phone is on the setup Wi-Fi, touch (tap, hold, wet lid, wake, false wakes,
@@ -371,7 +406,11 @@ every interface in every state; since 2.5 short clips (start/stop, last 15 s, ol
 never touched, power-loss repair, finished before sleep, refused while formatting, 30 s limit, no flash / no PSRAM / hanging
 mount / write errors, USB and HTTP access incl. the `X-MicArray` check – every clip is read back with an independent
 IMA-ADPCM decoder, `hostsim/ima.py`, and checked for level and inter-mic delay), direction finding against a simulated
-source (`src_deg`, `src_db`, `src_on` in `SIM_FAIL`), the setup Wi-Fi status, and status fields that must follow the
+source (`src_deg`, `src_db`, `src_on` in `SIM_FAIL`), the setup Wi-Fi status, since 2.6 the Wi-Fi connection details
+and disconnect reasons (`net_badpass`, `rssi:` in `SIM_FAIL`), "Mit WLAN verbinden" off at run time and after a restart,
+recordings written to the flash in parts (oldest parts dropped, reserve kept, sleep/restart/crash, no flash or PSRAM),
+server commands only from `cmd` (`WSRX <text>` in `SIM_CMDS`), settings changed over web and USB at the same time
+(`nvs_slow`), the crash counter reset by a clean sleep and skipped audio reported per output, and status fields that must follow the
 settings (clap calibration off → nothing waits, mic count, saved Wi-Fi). A host-folder file system
 (`sim_fs.cpp`, `mock/FFat.h`) stands in for FFat, with size limits, failures, hangs and slow writes. Firmware 2.2 fails it with
   the same Bluetooth crash that caused a reboot loop on the real device.
@@ -384,7 +423,10 @@ settings (clap calibration off → nothing waits, mic count, saved Wi-Fi). A hos
   clip download decoded sample-exact against the Python reference decoder, playback from cache, a truncated clip,
   delete, the setup Wi-Fi line with countdown and switch, the device button and menu, the version picker (older version
   → its manifest goes to the installer, then checked) and changelog, the device page's update from protofox.at (download,
-  upload with `X-MicArray`, check after the restart), and a check that the **real** ESP
+  upload with `X-MicArray`, check after the restart); since 2.6 switches everywhere with dependent rows, switch + slider,
+the Wi-Fi status line for each sample status of the simulator (connected, wrong password, network gone, 2.5 fallback),
+switching Wi-Fi off, recordings in parts grouped, joined sample-exact and deleted together, "last 15 s" blocked while
+recording, and forgetting a device (other one, the connected one, browsers without `forget()`); and a check that the **real** ESP
   Web Tools package (npm, 10.x) accepts the handed-over device.
 
 The ESP32-S3 emulator (Espressif QEMU) can't be used for tests: it doesn't model the ADC, and Arduino firmware
@@ -401,6 +443,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.6.0 | Every recording also saved in the device in ~30 s parts (oldest dropped, reserves kept); tab *Aufnahmen* (device recordings grouped and joined, SD card); Wi-Fi connection details and disconnect reasons in the status and a Wi-Fi card that starts with them; switch "Mit WLAN verbinden" (`wifi_on`); every on/off setting a switch, switch + slider for touch and auto-off, dependent settings only while on (`DESIGN.md`); forget a device in the device menu; skipped audio reported per output (`skip_s`); server commands only from `cmd`; settings lock between web and USB; clean sleep resets the crash counter |
 | 2.5.0 | Version picker and changelog in the web tool, update over Wi-Fi straight from protofox.at; status follows the settings (clap calibration off no longer "waits", mic and destination warnings, saved Wi-Fi); short clips in the flash (no SD card): record/stop or "last 15 s", oldest replaced when space runs short, flash and PSRAM reserves; direction of arrival on the ESP and a *Lokalisierung* tab; *Diagnose* levels 4× per second; setup Wi-Fi card with status line, countdown and one switch (`ap_info`); device button with connection details; stopping the audio now waits until the audio task has finished reading (before, a task stalled for more than 30 ms – e.g. by a flash erase – could read an already deleted I²S channel; the simulator caught it) |
 | 2.4.4 | Security: random setup code instead of one computable from the MAC (changes once on update – reprint the label); every `POST` needs the `X-MicArray` header (CSRF). Receiver: audio only after `hello`/token, JSON next to each WAV (device, geometry, calibration with start sample, gaps), gaps up to 10 min filled, no overwriting, `--host`. CI: library versions pinned, generated UI files checked |
 | 2.4.3 | Bluetooth **off by default** ("automatic" removed: with Bluetooth on, 0 kB RAM were left and phones couldn't join the setup Wi-Fi); about 38 kB more free internal RAM, estimated from the buffer sizes (response buffers, command lines and audio work buffers in PSRAM, I²S DMA 8 → 6 blocks, JSON sent without a `String` copy); diagnostics show largest free block, free stack per task, lost DMA blocks and a low-memory hint |

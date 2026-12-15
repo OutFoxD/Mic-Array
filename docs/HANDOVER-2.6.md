@@ -1,3 +1,5 @@
+Status: läuft (15 Dec 2026, 17:30 – UI 2.6 done and merged with review items 9, 8, 7, 5 on `claude/project-thread-6m4wd9`, version 2.6.0, PR to `main` open; waiting for the user's go to merge and release)
+
 # Handover 2.6 – two chats in parallel
 
 State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this file, `CLAUDE.md`, `DESIGN.md` and
@@ -12,6 +14,62 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
   investigated, the user hasn't sent the Diagnose tab yet. Don't change firmware for this without the Diagnose output.
 - Tests on `main`: `sh test/run_all.sh` → 52 simulator scenarios, unit tests, receiver: all pass;
   `python3 test/webserial/run.py` → 46 browser scenarios pass. Mic-Array CI ("Test and build") green.
+
+- **15 Dec, 16:55:** chat 2's T1, T2a, T2b are done on `fw-2.6` (see `docs/STATUS-CHAT2.md`). T3 checked on branch
+  `claude/project-thread-1n76qb` (= `fw-2.6` + T3 notes): review items 5–9 all still open, proposals in
+  `STATUS-CHAT2.md`, waiting for the user. UI work of chat 1 not started yet.
+- **15 Dec, 16:58:** user: chat 2 is closed; this chat does both ("1c 2a 3c"): UI 2.6 first, then review items
+  9, 8, 7, 5 (6 waits for a device number). Work on branch `claude/project-thread-1n76qb` (contains `fw-2.6`), PR to `main`.
+
+- **15 Dec, 17:05:** user: "source den ui umbau aus" – the UI rework goes to its own chat (new chat 1, owns the UI files and
+  the release as in "Who does what"). This chat becomes chat 2 again (firmware: review items 9, 8, 7, 5) on branch
+  `claude/project-thread-1n76qb`; it writes to `docs/STATUS-CHAT2.md`. New chat 1: start your branch from
+  `claude/project-thread-1n76qb` (it holds all of `fw-2.6`), merge it again later for items 9–5.
+
+- **15 Dec, 17:30 (new chat 1):** UI plan points 1–6 done on branch **`claude/project-thread-6m4wd9`** (from
+  `claude/project-thread-1n76qb`), then chat 2's review items 9, 8, 7, 5 merged in (`d63de4d`). On top: status page shows
+  „Aufnahme hat Lücken (x s)“ when `status.skip_s > 0`; a settings answer with `error` but no `key` (the new settings lock)
+  is shown as its text. `FW_VERSION` 2.6.0, changelog, README (interfaces, versions, tests), ANLEITUNG, DESIGN.md (two new
+  rows: switch + slider, `.state` line). Tests: `sh test/run_all.sh` → 62 scenarios, ALLES OK; `python3
+  test/webserial/run.py` → 59 scenarios incl. the real ESP Web Tools 10.5.2, 0 Fehler (15 new: forget device ×3,
+  switches, switch + slider, Wi-Fi card ×5, recordings in parts ×2, „Letzte 15 s“ blocked + gap hint). Not tested on the
+  board. Open: merge the PR to `main` and sync Project-Portfolio after the user's go; review item 6 waits for a device
+  number (long recording → `diag` overruns).
+  Choices made without asking (all inside the approved plan, easy to change): Wi-Fi state „Fehler“ only from 3 failed
+  attempts (like the Diagnose hint), below that „Sucht …“ with the reason; a recording group is titled „Aufnahme <rec>“,
+  its WAV `aufnahme_<rec>.wav`; while a recording runs and has no finished part yet, the list shows „Aufnahme n läuft – der
+  erste Teil erscheint nach 30 s“; 🗑 of the running group is disabled; forgetting the connected device disconnects it
+  like „Trennen“ (no auto-connect to another one); „Speichert in:“ shows the planned destinations while not recording.
+
+### UI plan for the new chat 1 (read with `docs/STATUS-CHAT2.md` for the JSON)
+
+1. **Device menu 🗑:** each device row gets a 🗑 icon button (`data-forget=i`, confirm). `UsbPort.forget()` →
+   `this.device.forget()`; Web Serial → `port.forget()`. Close first if it is `SER.port`, delete `DEVS.store[portKey]`
+   and `micarray.last` if it pointed there. Hide 🗑 when `forget` is missing (older Chrome).
+2. **Switches everywhere:** every `.sw input[type=checkbox]` becomes `input.swi[role=switch]`. Bluetooth `<select>` → switch
+   (on value `2`, `1` for `BLE_OLD`), keep the confirm; firmware 2.4.1–2.4.2 value `1` ("automatisch") = switch off plus a
+   small note. Test `bluetooth_automatisch_alt` / `bluetooth_einschalten_warnt` need updating (they read options).
+   Board-LED brightness only visible while "Eingebaute LED" is on; server address/token only while "Audio an den Server" is on.
+3. **Switch + slider (decision 3a):** "Touchfläche" switch → `touch=0` off; on → last non-zero value (remember in
+   `localStorage`, default 3 = `TOUCH_THRESHOLD`), slider 1–20 visible only when on. Same for "Automatisch ausschalten"
+   (`idle_min`, 0 = off, slider 1–60, default 5).
+4. **Wi-Fi card:** status line first (bold `Verbunden` / `Sucht …` / `Fehler` / `Aus` + one detail line from `since_s`,
+   `channel`, `rssi`, `ip`, `tries`, `reason_text`, `down_s`; fallback for 2.5 = old `up/ssid/rssi/ip`), then switch
+   "Mit WLAN verbinden" (`wifi_on`, only if the key is in `@settings`), SSID/password/scan only while on. `@scan` answers
+   `{"ok":false,"error":"WLAN aus"}` while off. Sample statuses: `test/hostsim/build/status_wlan_*.json`.
+5. **Recordings (decision 1a/4a):** clip card leaves the status page. Status page: record button + line "Speichert in:
+   Gerät · SD-Karte · Server" (Gerät when `status.clips.rec > 0`) + small "Letzte 15 s sichern" (refused while recording).
+   Tab "Aufnahmen" (shown when `clips` or SD fitted): card "Im Gerät" groups `@clips` entries by `rec` (`rec 0` = own
+   entry), parts sorted, joined on play/download (decode each part, concatenate PCM), 🗑 deletes all parts; the group with
+   `rec == status.clips.rec` is marked „läuft“. Card "SD-Karte" = old file table (icon buttons ⬇ 🗑). 2.5 firmware (no
+   `rec` in `status.clips`): keep the old Aufnehmen/Stopp button inside the "Im Gerät" card. Sample list:
+   `test/hostsim/build/clips_aufnahme_teile.json`. Status hint "Im Gerät speichern: Kurzaufnahmen unten" → tab link.
+6. Browser tests for each point, README/ANLEITUNG/changelog (suggested lines in `STATUS-CHAT2.md`), `FW_VERSION` 2.6.0,
+   PR to `main`, Project-Portfolio sync after the user's go.
+
+- **15 Dec, 17:45:** chat 2 (this thread) finished review items 9, 8, 7, 5 on `claude/project-thread-1n76qb` (details and new
+  JSON fields `status.skip_s`, `diag.skips` in `docs/STATUS-CHAT2.md`, which says `fertig`). Item 6 waits for a device
+  number. New chat 1: merge this branch again before the release.
 
 ## What the user asked for (15 Dec, 14:47, verbatim)
 
