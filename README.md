@@ -181,10 +181,11 @@ Channel n = Mic n at 45° + (n−1)·90°, 50 mm from the centre; the arrow on t
 **Commands** (`cmd`): `rec_on`, `rec_off`, `recal`, `forget_cal`, `identify`, `ledtest`, `sleep`,
 `restart`, `setup_on`, `setup_off`, `bootloader`, `guard_clear`, `factory`.
 
-**Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble`, `sd`,
+**Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble` (0 off, 1 automatic = only
+without a saved Wi-Fi, 2 always; BLE and Wi-Fi together leave almost no internal RAM for connections), `sd`,
 `cal`, `rec_on_usb`, `idle_min`, `tap`, `touch` (threshold in %, 0 = off), `led`, `onboard_led`, `onboard_bright`, `tz`,
 `admin_pass`, `bench`.
-All of them take effect immediately; only switching Bluetooth on/off restarts the device.
+All of them take effect immediately; only a Bluetooth change that starts or stops it restarts the device.
 
 **WebSocket** (device → server, `ws_url`, optional `Authorization: Bearer <ws_token>`): text messages
 `{"type":"hello",…}`, `{"type":"rec","rec":true|false,"session","boot","start_frame"}`, status and
@@ -230,7 +231,9 @@ How the web tool connects:
   the page is identical. Every USB step has a time limit, and the step log under the connect button shows
   which step hung. iPhone/iPad can't do either and get a hint.
 - A known device connects automatically: on page load, when it's plugged in, after a device restart and when
-  the user returns to the page.
+  the user returns to the page. If the firmware doesn't answer yet (booting, hung, flash mode), the page keeps asking,
+  shows the last received lines with what they mean, opens the console, and offers a restart over the USB control lines
+  (RTS = EN). On the COM socket the page never touches DTR/RTS otherwise, because they drive RESET and BOOT.
 - **Installing** uses ESP Web Tools. The page answers the installer's one port request itself
   (`LINK.interceptInstaller`), so the connected device is used with no second picker. Afterwards the page
   reconnects and compares the device's firmware fingerprint (ELF SHA256, `@info.elf`) with the manifest's
@@ -292,6 +295,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.4.1 | Bluetooth automatic (only without saved Wi-Fi) – frees RAM; web tool keeps asking a booting device, console reachable without answers, "ESP neu starten" over the control lines, recognises flash mode / crash loops, leaves the COM socket's control lines alone |
 | 2.4.0 | Touch pad (GPIO14), BOOT button, chip temperature; setup Wi-Fi opens by itself after power-on and when the saved Wi-Fi is gone, without breaking phone connections; blue LED shows Wi-Fi |
 | 2.3.3 | Settings apply instantly; component states from what the parts deliver (mics), LEDs "unchecked"; I²C bus lock (diagnostics could read the main loop's sensor data) |
 | 2.3.2 | Phone USB connection with time-limited steps and a visible step log |
