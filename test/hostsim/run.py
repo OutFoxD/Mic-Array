@@ -861,6 +861,73 @@ def aufnahme_beendet_laufende_kurzaufnahme():
     check(k["rec"] == 0 and 1.5 <= k["secs"] <= 2.6, f"Kurzaufnahme: {k}", b)
     check(r["rec"] == 9 and r["part"] == 1 and 3.5 <= r["secs"] <= 4.6, f"Aufnahme: {r}", b)
 
+@scenario
+def server_befehle_nur_aus_dem_feld_cmd():
+    # Früher startete jede Server-Nachricht mit "start" irgendwo darin eine Aufnahme. Jetzt zählt nur "cmd" (sonst "type").
+    d = Dev(nvs={"cfg/ssid": "Heim", "cfg/idle": "0", "cfg/ws_en": "1", "cfg/ws_url": "ws://10.0.0.2:8765/audio"})
+    lure = ['{"type":"log","msg":"start"}', '{"note":"\\"start\\""}', '{"data":{"cmd":"start"}}', '["start"]', 'start', '{"cmd":"starten"}']
+    cmds = "5000:@cmd rec_off|" + "|".join(f"{6000 + 300 * i}:WSRX {m}" for i, m in enumerate(lure))   # Wecken per Tipp nimmt auf
+    cmds += '|9000:@status|10000:WSRX {"cmd":"start","by":"empfaenger.py"}|12000:@status|13000:WSRX {"type":"stop"}|15000:@status' \
+            '|16000:WSRX "start"|18000:@status|19000:WSRX { "x": [1, {"cmd":"no"}], "cmd" : "status" }|20000:WSRX {"cmd":"stop"}|22000:@status'
+    b = d.boot("net:Heim", reset="deepsleep", wake="tap", run_ms=23000, speed=20, cmds=cmds)
+    rec = [s["rec"] for s in b.replies["status"]]
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    check(rec == [False, True, False, True, False], f"Aufnahme an/aus: {rec} (erwartet aus, an, aus, an, aus)", b)
+    tx = [json.loads(t) for t in re.findall(r"^@wstx (.*)$", b.out, re.M)]
+    check([t["rec"] for t in tx if t.get("type") == "status"] == [True], f"auf \"status\" keine (oder zu viele) Antworten an den Server: {tx}", b)
+
+@scenario
+def einstellungen_web_und_usb_gleichzeitig():
+    # Web speichert gerade (langsamer Flash), USB schickt einen ungültigen Wert: das Zurückrollen von USB darf die
+    # Änderung vom Web nicht mitnehmen (früher teilten sich beide eine Sicherungskopie). Danach geht USB wieder normal.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("nvs_slow", run_ms=14000, speed=20, cmds="3000:HTTP POST /api/settings?name=Web&wifi_on=1 hdr|3100:@set tap=99"
+                                         "|3200:HTTP POST /api/settings?tz=CET-1 hdr|9000:@settings|10000:@set led=40|12000:@settings")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    http = b.replies["http"]
+    check(len(http) == 2 and all(json.loads(h["body"])["ok"] for h in http), f"Web-Antworten: {http}", b)
+    s1, s2 = b.replies["set"]
+    check(not s1["ok"] and s1.get("key") == "tap", f"ungültiger Wert über USB nicht abgelehnt: {s1}", b)
+    c = b.replies["settings"][0]
+    check(c["name"] == "Web" and c["tz"] == "CET-1" and c["tap"] != 99, f"Web-Änderung zurückgerollt: {c}", b)
+    check(s2["ok"] and b.replies["settings"][1]["led"] == 40 and b.replies["settings"][1]["name"] == "Web", f"danach: {s2} {b.replies['settings'][1]}", b)
+    b = d.boot("", cmds="1000:@settings")
+    check(b.replies["settings"][0]["name"] == "Web" and b.replies["settings"][0]["tz"] == "CET-1", "nach Neustart nicht gespeichert", b)
+
+@scenario
+def absturzzaehler_nach_sauberem_schlafen_zurueck():
+    # Seltene Abstürze in vielen kurzen Sitzungen: ein sauberes Schlafen nach ≥ 2 min setzt den Zähler zurück –
+    # sonst ergäben drei Abstürze an verschiedenen Tagen den Sicherheitsmodus. Kürzer als 2 min: zählt weiter.
+    d = Dev(nvs={"cfg/idle": "0"})
+    for i in range(2):
+        b = d.boot("i2s_crash_at:1500"); check(b.kind == "crash", f"Absturz {i+1} fehlt", b)
+    b = d.boot("", run_ms=60000, cmds="1500:@diag|50000:@cmd sleep")       # 50 s: zu kurz
+    check(b.kind == "sleep" and b.diag()["guard"]["crashes"] == 2, f"Zähler: {b.diag()['guard']}", b)
+    b = d.boot("", cmds="1500:@diag", wake="tap")
+    check(b.diag()["guard"]["crashes"] == 2, f"kurze Sitzung hat den Zähler zurückgesetzt: {b.diag()['guard']}", b)
+    b = d.boot("", run_ms=135000, cmds="130000:@cmd sleep")                  # > 2 min, dann sauber schlafen
+    check(b.kind == "sleep", "schläft nicht", b)
+    b = d.boot("i2s_crash_at:1500", wake="tap"); check(b.kind == "crash", "Absturz 3 fehlt", b)
+    b = d.boot("", cmds=DIAG)
+    g = b.diag()["guard"]
+    check(not g["safe"] and g["crashes"] == 1, f"nach sauberem Schlafen trotzdem Sicherheitsmodus / Zähler: {g}", b)
+
+@scenario
+def audio_uebersprungen_wird_gemeldet():
+    # Ein Ausgang, der mehr als 45 s hinterherhängt, springt im Puffer nach vorn. Früher still – jetzt gezählt (Status,
+    # Diagnose je Ausgang, Hinweis, Protokoll). Hier: Flash so langsam, dass das Mitschreiben der Aufnahme zurückfällt.
+    d = Dev(nvs={"cfg/idle": "0"})
+    b = d.boot("ffat_slow:200", reset="deepsleep", wake="tap", run_ms=90000, speed=10, cmds="20000:@status|20100:@diag|88000:@status|88500:@diag|89000:DIAG")
+    check(b.kind == "ran", "Absturz oder Neustart", b)
+    s0, s1 = b.replies["status"]
+    d0, d1 = b.replies["diag"]
+    check(s0["skip_s"] == 0 and d0["skips"]["flash"] == 0, f"zu früh übersprungen: {s0['skip_s']} {d0['skips']}", b)
+    check(s1["skip_s"] > 5 and d1["skips"]["flash"] == s1["skip_s"] and d1["skips"]["sd"] == 0 and d1["skips"]["ws"] == 0,
+          f"nicht gezählt: status {s1['skip_s']}, diag {d1['skips']}", b)
+    check(any("Lücken in der Aufnahme" in h and "Gerät" in h for h in d1["hints"]), f"kein Hinweis: {d1['hints']}", b)
+    check(b.has("# Audio: Gerät (Flash) kam nicht hinterher"), "nicht im Protokoll", b)
+    check("Lücken in der Aufnahme" in b.out.split("MicArray Diagnose")[-1], "nicht im DIAG-Text", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:

@@ -185,6 +185,7 @@ static void shutdownAndSleep(const char* why) {
   imuClearLatch();
   delay(20);
   if (tap && digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
+  healthCleanSleep(millis());                    // sauber beendet: seltene Abstürze nicht über Sitzungen sammeln
   Serial.flush();
   Serial0.flush();
   powerDeepSleep(tap, touchCanWake());
@@ -363,6 +364,7 @@ void setup() {
   if (healthMayStart(M_NVS)) {
     healthEnter(M_NVS); settingsLoad(); identBegin(true); healthLeave(M_NVS, ModState::Ok);
   } else { settingsDefaults(); identBegin(false); }
+  apiBegin();                                    // Sperre für Einstellungs-Änderungen (Web und USB gleichzeitig)
   feedLoopWDT();
 
   // Touchfläche gleich zu Beginn: nach dem Wecken per Touch muss der Finger noch aufliegen, sonst war es Störung

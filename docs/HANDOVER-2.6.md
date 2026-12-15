@@ -52,6 +52,10 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
 6. Browser tests for each point, README/ANLEITUNG/changelog (suggested lines in `STATUS-CHAT2.md`), `FW_VERSION` 2.6.0,
    PR to `main`, Project-Portfolio sync after the user's go.
 
+- **15 Dec, 17:45:** chat 2 (this thread) finished review items 9, 8, 7, 5 on `claude/project-thread-1n76qb` (details and new
+  JSON fields `status.skip_s`, `diag.skips` in `docs/STATUS-CHAT2.md`, which says `fertig`). Item 6 waits for a device
+  number. New chat 1: merge this branch again before the release.
+
 ## What the user asked for (15 Dec, 14:47, verbatim)
 
 > das wlan setting ist unintuitiv und gibt keine infos über die verbindung

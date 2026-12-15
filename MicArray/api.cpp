@@ -56,6 +56,12 @@ const char* wifiReasonText(uint16_t r, char* buf, size_t n) {
 
 static long secsSince(uint32_t ms) { return (long)((millis() - ms) / 1000); }
 
+static float skipSecs() {                     // übersprungenes Audio, alle Ausgänge zusammen (Diagnose: je Ausgang)
+  uint64_t f = 0;
+  for (int r = 0; r < AR_COUNT; r++) f += G.audioSkip[r];
+  return f / (float)SAMPLE_RATE;
+}
+
 size_t apiStatus(char* out, size_t len) {
   char name[100], ssid[80], saved[80], url[260], file[110], src[40], rtxt[60], rj[80];
   jstr(saved, sizeof(saved), S.wifiSsid);
@@ -79,7 +85,7 @@ size_t apiStatus(char* out, size_t len) {
     "\"channel\":%u,\"bssid\":\"%s\",\"gw\":\"%s\",\"since_s\":%ld,\"tries\":%u,\"reason\":%u,\"reason_text\":%s,\"down_s\":%ld},"
     "\"setup\":%s,\"ap\":\"%s\",\"ap_info\":{\"why\":%u,\"clients\":%u,\"closes_s\":%ld,\"opens_s\":%ld},"
     "\"clips\":{\"ready\":%s,\"busy\":%s,\"rec_s\":%.1f,\"n\":%u,\"free_kb\":%lu,\"rec\":%lu},"
-    "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,"
+    "\"ble\":%s,\"ble_want\":%s,\"ble_linked\":%s,\"usb_stream\":%s,\"skip_s\":%.1f,"
     "\"sd\":{\"ok\":%s,\"on\":%s,\"fitted\":%s,\"free_mb\":%lu,\"total_mb\":%lu}}",
     deviceId(), name, FW_VERSION, (unsigned long)(millis() / 1000), (unsigned)(healthOk(M_BATT) ? G.battMv : 0),   // ohne brauchbare Messung: 0
     tf(G.vbus || G.usbHost), tf(G.vbus), tf(G.usbHost),
@@ -93,7 +99,7 @@ size_t apiStatus(char* out, size_t len) {
     wl.wasDown ? secsSince(wl.downMs) : -1L,
     tf(G.apUp), deviceId(), (unsigned)G.apWhy, (unsigned)G.apClients, (long)G.apClosesS, (long)G.apOpensS,
     tf(ci.ready), tf(ci.busy), ci.recMs / 1000.0f, (unsigned)ci.count, (unsigned long)ci.freeKb, (unsigned long)ci.recId,
-    tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream),
+    tf(G.bleState == 1), tf(bleWanted()), tf(G.bleLinked), tf(G.usbStream), skipSecs(),
     tf(G.sdOk), tf(S.sdEnable), tf(SD_ENABLE), (unsigned long)storageFreeMb(), (unsigned long)storageTotalMb());
 }
 
@@ -108,22 +114,46 @@ size_t apiInfo(char* out, size_t len) {
 }
 
 // ---------------- Einstellungen ----------------
+// Web und USB ändern die Einstellungen in verschiedenen Tasks. Ohne Sperre teilten sie sich die Sicherungskopie:
+// scheiterte eine Änderung der einen Seite, rollte sie die gleichzeitige der anderen mit zurück (Review-Punkt 8).
 static Settings backup;
-static bool backupTaken = false;
+static SemaphoreHandle_t setMx = nullptr;
+static TaskHandle_t setHolder = nullptr;        // wer gerade ändert; nur der liest/schreibt backup
+static volatile bool setLocked = false;         // (der Halter darf nullptr sein: setup / Haupt-Thread im Test)
+static const uint32_t SET_WAIT_MS = 2000;
+
+void apiBegin() { if (!setMx) setMx = xSemaphoreCreateMutex(); }
+
+static bool settingsLock() {
+  TaskHandle_t me = xTaskGetCurrentTaskHandle();
+  if (setLocked && setHolder == me) return true;       // schon gesperrt (weitere Werte derselben Änderung)
+  if (setMx && xSemaphoreTake(setMx, pdMS_TO_TICKS(SET_WAIT_MS)) != pdTRUE) return false;
+  setHolder = me; setLocked = true;
+  backup = S;
+  return true;
+}
+
+static void settingsUnlock() {
+  setLocked = false; setHolder = nullptr;
+  if (setMx) xSemaphoreGive(setMx);
+}
 
 bool apiSetOne(const char* key, const char* value, bool* restart) {
-  if (!backupTaken) { backup = S; backupTaken = true; }
+  if (!settingsLock()) return false;
   return settingsSet(key, value, restart);
 }
 
 size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, size_t len) {
+  if (!setLocked || setHolder != xTaskGetCurrentTaskHandle()) {   // nichts gesetzt – oder die Sperre kam nicht
+    if (ok) return snprintf(out, len, "{\"ok\":true,\"restart\":false}");
+    return snprintf(out, len, "{\"ok\":false,\"error\":\"Einstellungen werden gerade woanders geändert – nochmal versuchen\"}");
+  }
   if (!ok) {
-    if (backupTaken) S = backup;                 // nichts halb übernehmen
-    backupTaken = false;
+    S = backup;                                  // nichts halb übernehmen
+    settingsUnlock();
     char k[60]; jstr(k, sizeof(k), badKey ? badKey : "");
     return snprintf(out, len, "{\"ok\":false,\"error\":\"Ungültiger Wert\",\"key\":%s}", k);
   }
-  backupTaken = false;
   // Alles wirkt sofort, ohne Neustart (nur Bluetooth an/aus braucht einen): WLAN, Server und Zeitzone
   // übernimmt der WLAN-Task, die LEDs und das Schlafen lesen S laufend.
   uint8_t net = 0;
@@ -131,7 +161,9 @@ size_t apiFinishSettings(bool ok, bool restart, const char* badKey, char* out, s
   if (backup.wsEnable != S.wsEnable || strcmp(backup.wsUrl, S.wsUrl) || strcmp(backup.wsToken, S.wsToken)) net |= NET_SERVER;
   if (strcmp(backup.tz, S.tz)) net |= NET_TZ;
   settingsSave();
-  imuSetTapThreshold(S.tap);
+  uint8_t tap = S.tap;
+  settingsUnlock();                              // gespeichert: der Rest liest S nur
+  imuSetTapThreshold(tap);
   if (net) wsLinkReconfigure(net);
   if (restart) requestRestart("Einstellungen");
   return snprintf(out, len, "{\"ok\":true,\"restart\":%s}", tf(restart));
@@ -148,6 +180,62 @@ void urlDecode(char* s) {
     } else *o++ = *p;
   }
   *o = 0;
+}
+
+// JSON-Text ab p (auf dem Anführungszeichen) lesen; Escapes werden nur übersprungen, nicht übersetzt (Befehle sind
+// ASCII ohne Escapes). Liefert die Stelle nach dem schließenden Anführungszeichen, nullptr = kaputt.
+static const char* wsStr(const char* p, const char* e, char* out, size_t outLen) {
+  size_t n = 0; bool fits = true;
+  for (p++; p < e; p++) {
+    if (*p == '\\') { if (++p >= e) return nullptr; fits = false; continue; }
+    if (*p == '"') { if (out && outLen) out[fits && n < outLen ? n : 0] = 0; return p + 1; }
+    if (out && fits) { if (n + 1 < outLen) out[n++] = *p; else fits = false; }
+  }
+  return nullptr;
+}
+
+bool wsCommand(const char* msg, size_t len, char* out, size_t outLen) {
+  if (!msg || !out || outLen < 2) return false;
+  out[0] = 0;
+  const char* p = msg; const char* e = msg + len;
+  auto ws = [&]() { while (p < e && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++; };
+  ws();
+  if (p < e && *p == '"') {                                   // ganze Nachricht ist ein JSON-Text
+    p = wsStr(p, e, out, outLen); if (!p) { out[0] = 0; return false; }
+    ws(); if (p != e) { out[0] = 0; return false; }
+    return out[0] != 0;
+  }
+  if (p >= e || *p != '{') return false;
+  char type[24] = "";
+  int depth = 0; bool wantKey = true;
+  while (p < e) {
+    char c = *p;
+    if (c == '"') {
+      if (depth == 1 && wantKey) {                            // Schlüssel auf oberster Ebene
+        char key[8];
+        p = wsStr(p, e, key, sizeof(key)); if (!p) break;
+        ws(); if (p >= e || *p != ':') break;
+        p++; ws();
+        bool isCmd = !strcmp(key, "cmd"), isType = !strcmp(key, "type");
+        if ((isCmd || isType) && p < e && *p == '"') {
+          char v[24];
+          p = wsStr(p, e, v, sizeof(v)); if (!p) break;
+          if (isCmd) { strncpy(out, v, outLen - 1); out[outLen - 1] = 0; return out[0] != 0; }
+          strncpy(type, v, sizeof(type) - 1); type[sizeof(type) - 1] = 0;
+        }
+        wantKey = false;
+        continue;
+      }
+      p = wsStr(p, e, nullptr, 0); if (!p) break;            // Wert oder tiefer liegender Text
+      continue;
+    }
+    if (c == '{' || c == '[') depth++;
+    else if (c == '}' || c == ']') { if (--depth == 0) break; }
+    else if (c == ',' && depth == 1) wantKey = true;
+    p++;
+  }
+  if (type[0]) { strncpy(out, type, outLen - 1); out[outLen - 1] = 0; return true; }
+  return false;
 }
 
 size_t apiApplySettings(const char* enc, char* out, size_t len) {
@@ -358,6 +446,18 @@ static void diagEvaluate(DiagView& v, bool imuOk, uint8_t imuId, const uint8_t* 
   if (v.a.running && (v.a.overruns[0] || v.a.overruns[1]))
     hint(v, "Audio: %lu Blöcke à 20 ms verloren (Audio-Task kam nicht hinterher). Öfter? I2S_DMA_BLOCKS in config.h erhöhen.",
          (unsigned long)(v.a.overruns[0] > v.a.overruns[1] ? v.a.overruns[0] : v.a.overruns[1]));
+  {                                                    // ein Ausgang kam nicht hinterher: seine Aufnahme hat Lücken
+    static const char* const NM[AR_COUNT] = {"SD-Karte", "Server", "USB", "Bluetooth", "Gerät"};
+    char t[140]; size_t k = 0; t[0] = 0;
+    for (int r = 0; r < AR_COUNT; r++) {
+      uint32_t f = G.audioSkip[r];
+      if (f && k < sizeof(t)) {
+        int w = snprintf(t + k, sizeof(t) - k, "%s%s %.0f s", k ? ", " : "", NM[r], f / (float)SAMPLE_RATE + 0.49f);
+        if (w > 0) k += (size_t)w;
+      }
+    }
+    if (k) hint(v, "Lücken in der Aufnahme – übersprungen: %s. Dieser Ausgang kam nicht hinterher (WLAN weg, Karte zu langsam?).", t);
+  }
   if (healthState(M_BLE) == ModState::Failed) hint(v, "Bluetooth ließ sich nicht starten – das Gerät läuft ohne BLE. Unter Einstellungen abschalten, wenn du es nicht brauchst.");
   if (healthState(M_WIFI) == ModState::Failed) hint(v, "WLAN: %s – das Gerät läuft ohne WLAN.", healthNote(M_WIFI));
   {
@@ -502,6 +602,9 @@ size_t apiDiag(char* out, size_t len, bool full) {
       wl.up ? (int)wl.ap.rssi : 0,
       healthState(M_BLE) == ModState::Ok ? "\"an\"" : healthState(M_BLE) == ModState::Failed ? "\"Start fehlgeschlagen\"" :
       healthState(M_BLE) == ModState::Blocked ? "\"gesperrt\"" : "\"aus\"");
+  add("\"skips\":{\"sd\":%.1f,\"ws\":%.1f,\"usb\":%.1f,\"ble\":%.1f,\"flash\":%.1f},",   // übersprungene Sekunden je Ausgang
+      G.audioSkip[AR_SD] / (float)SAMPLE_RATE, G.audioSkip[AR_WS] / (float)SAMPLE_RATE, G.audioSkip[AR_USB] / (float)SAMPLE_RATE,
+      G.audioSkip[AR_BLE] / (float)SAMPLE_RATE, G.audioSkip[AR_FLASH] / (float)SAMPLE_RATE);
   add("\"stacks\":[");
   {
     int k = 0;

@@ -46,13 +46,15 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
       G.cloud = false;
       break;
     case WStype_TEXT: {
-      String s((const char*)payload, length);
+      // Nur das Feld "cmd" (oder "type") zählt – nicht irgendein "start" irgendwo in der Nachricht
+      char c[16];
+      if (!wsCommand((const char*)payload, length, c, sizeof(c))) break;
       noteActivity();
-      if (s.indexOf("\"start\"") >= 0) requestRecording(true, "ws");
-      else if (s.indexOf("\"stop\"") >= 0) requestRecording(false, "ws");
-      else if (s.indexOf("\"sleep\"") >= 0) requestSleep("ws");
-      else if (s.indexOf("\"identify\"") >= 0) { char js[80]; apiCommand("identify", js, sizeof(js)); }
-      else if (s.indexOf("\"status\"") >= 0) { char js[256]; statusJson(js, sizeof(js)); ws.sendTXT(js); }
+      if (!strcmp(c, "start")) requestRecording(true, "ws");
+      else if (!strcmp(c, "stop")) requestRecording(false, "ws");
+      else if (!strcmp(c, "sleep")) requestSleep("ws");
+      else if (!strcmp(c, "identify")) { char js[80]; apiCommand("identify", js, sizeof(js)); }
+      else if (!strcmp(c, "status")) { char js[256]; statusJson(js, sizeof(js)); ws.sendTXT(js); }
       break;
     }
     default: break;
@@ -286,7 +288,7 @@ static void netTask(void*) {
         announcedRec = true;
       }
       uint32_t n; int burst = 0;
-      while (burst++ < 10 && (n = gLog.read(pos, pcm, frames)) > 0) {
+      while (burst++ < 10 && (n = gLog.read(pos, pcm, frames, AR_WS)) > 0) {
         fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 0);
         if (!ws.sendBIN(pkt, sizeof(PacketHeader) + n * NUM_CH * 2)) break;
         if (n < frames) break;
@@ -305,7 +307,7 @@ static void netTask(void*) {
       uint32_t n;
       while (pos < G.recStopFrame) {
         uint32_t want = (uint32_t)std::min<uint64_t>(frames, G.recStopFrame - pos);
-        if ((n = gLog.read(pos, pcm, want)) == 0) break;
+        if ((n = gLog.read(pos, pcm, want, AR_WS)) == 0) break;
         fillHeader(*(PacketHeader*)pkt, seq++, (uint32_t)(pos - n), (uint16_t)n, 0);
         if (!ws.sendBIN(pkt, sizeof(PacketHeader) + n * NUM_CH * 2)) break;
       }

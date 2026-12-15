@@ -24,7 +24,12 @@ struct WifiLink {
 // ---------------------------------------------------------------------
 //  Gemeinsamer Zustand aller Module
 // ---------------------------------------------------------------------
+// Wer liest aus dem Audio-Ringpuffer (gLog)? Hängt einer mehr als AUDIO_LOG_SECONDS hinterher, springt er nach vorn –
+// die übersprungenen Frames werden je Ausgang gezählt (Diagnose, Status), damit eine Lücke nicht unbemerkt bleibt.
+enum AudioReader : uint8_t { AR_SD, AR_WS, AR_USB, AR_BLE, AR_FLASH, AR_COUNT, AR_NONE = 255 };
+
 struct SharedState {
+  volatile uint32_t audioSkip[AR_COUNT] = {};   // übersprungene Frames je Ausgang seit dem Start (ein Schreiber je Feld)
   volatile bool     active      = false;  // Gerät an (wach)
   volatile bool     recording   = false;  // Aufnahme läuft (rote LED pulsiert)
   volatile bool     cloud       = false;  // WebSocket verbunden (grüne LED)
