@@ -1,4 +1,4 @@
-Status: läuft (15 Dec 2026, 16:58 – chat 1, taken over by a new chat: UI 2.6, then review items 9, 8, 7, 5)
+Status: läuft (15 Dec 2026, 17:05 – UI 2.6 goes to a new chat 1; review items 9, 8, 7, 5 are done by chat 2 in thread „Offene Punkte aus Handover weiterführen“)
 
 # Handover 2.6 – two chats in parallel
 
@@ -20,6 +20,37 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
   `STATUS-CHAT2.md`, waiting for the user. UI work of chat 1 not started yet.
 - **15 Dec, 16:58:** user: chat 2 is closed; this chat does both ("1c 2a 3c"): UI 2.6 first, then review items
   9, 8, 7, 5 (6 waits for a device number). Work on branch `claude/project-thread-1n76qb` (contains `fw-2.6`), PR to `main`.
+
+- **15 Dec, 17:05:** user: "source den ui umbau aus" – the UI rework goes to its own chat (new chat 1, owns the UI files and
+  the release as in "Who does what"). This chat becomes chat 2 again (firmware: review items 9, 8, 7, 5) on branch
+  `claude/project-thread-1n76qb`; it writes to `docs/STATUS-CHAT2.md`. New chat 1: start your branch from
+  `claude/project-thread-1n76qb` (it holds all of `fw-2.6`), merge it again later for items 9–5.
+
+### UI plan for the new chat 1 (read with `docs/STATUS-CHAT2.md` for the JSON)
+
+1. **Device menu 🗑:** each device row gets a 🗑 icon button (`data-forget=i`, confirm). `UsbPort.forget()` →
+   `this.device.forget()`; Web Serial → `port.forget()`. Close first if it is `SER.port`, delete `DEVS.store[portKey]`
+   and `micarray.last` if it pointed there. Hide 🗑 when `forget` is missing (older Chrome).
+2. **Switches everywhere:** every `.sw input[type=checkbox]` becomes `input.swi[role=switch]`. Bluetooth `<select>` → switch
+   (on value `2`, `1` for `BLE_OLD`), keep the confirm; firmware 2.4.1–2.4.2 value `1` ("automatisch") = switch off plus a
+   small note. Test `bluetooth_automatisch_alt` / `bluetooth_einschalten_warnt` need updating (they read options).
+   Board-LED brightness only visible while "Eingebaute LED" is on; server address/token only while "Audio an den Server" is on.
+3. **Switch + slider (decision 3a):** "Touchfläche" switch → `touch=0` off; on → last non-zero value (remember in
+   `localStorage`, default 3 = `TOUCH_THRESHOLD`), slider 1–20 visible only when on. Same for "Automatisch ausschalten"
+   (`idle_min`, 0 = off, slider 1–60, default 5).
+4. **Wi-Fi card:** status line first (bold `Verbunden` / `Sucht …` / `Fehler` / `Aus` + one detail line from `since_s`,
+   `channel`, `rssi`, `ip`, `tries`, `reason_text`, `down_s`; fallback for 2.5 = old `up/ssid/rssi/ip`), then switch
+   "Mit WLAN verbinden" (`wifi_on`, only if the key is in `@settings`), SSID/password/scan only while on. `@scan` answers
+   `{"ok":false,"error":"WLAN aus"}` while off. Sample statuses: `test/hostsim/build/status_wlan_*.json`.
+5. **Recordings (decision 1a/4a):** clip card leaves the status page. Status page: record button + line "Speichert in:
+   Gerät · SD-Karte · Server" (Gerät when `status.clips.rec > 0`) + small "Letzte 15 s sichern" (refused while recording).
+   Tab "Aufnahmen" (shown when `clips` or SD fitted): card "Im Gerät" groups `@clips` entries by `rec` (`rec 0` = own
+   entry), parts sorted, joined on play/download (decode each part, concatenate PCM), 🗑 deletes all parts; the group with
+   `rec == status.clips.rec` is marked „läuft“. Card "SD-Karte" = old file table (icon buttons ⬇ 🗑). 2.5 firmware (no
+   `rec` in `status.clips`): keep the old Aufnehmen/Stopp button inside the "Im Gerät" card. Sample list:
+   `test/hostsim/build/clips_aufnahme_teile.json`. Status hint "Im Gerät speichern: Kurzaufnahmen unten" → tab link.
+6. Browser tests for each point, README/ANLEITUNG/changelog (suggested lines in `STATUS-CHAT2.md`), `FW_VERSION` 2.6.0,
+   PR to `main`, Project-Portfolio sync after the user's go.
 
 ## What the user asked for (15 Dec, 14:47, verbatim)
 

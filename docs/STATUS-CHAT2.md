@@ -1,4 +1,4 @@
-Status: fertig (15 Dec 2026, 16:58 – chat 2 closed, the user handed its work to chat 1)
+Status: läuft (15 Dec 2026, 17:05 – new chat 2 in thread „Offene Punkte aus Handover weiterführen“: review items 9, 8, 7, 5)
 
 # Status chat 2 (firmware, branch `fw-2.6`)
 
