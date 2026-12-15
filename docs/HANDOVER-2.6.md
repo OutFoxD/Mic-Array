@@ -189,6 +189,35 @@ joined on download, play, 🗑) and SD files; all binary settings as switches (D
 and sleep; Wi-Fi card with the connection line (T1 fields) and the "Mit WLAN verbinden" switch (T2b); 🗑 in the device
 menu (`forget()`). Fallbacks for 2.5.0 firmware.
 
+## 2.6.1 – clap calibration and status level (15 Dec, after 2.6.0)
+
+User, 15 Dec 17:54: "4 mics getestet und es funktioniert! … die klatsch kalibrierung geht nicht (Audiofile) … verbessere
+auch die pegel responsiveness auf der main status seite". Branch `claude/project-thread-u5nwty`, version 2.6.1.
+
+- **Recording (clip_0001, 15 s, 6 claps):** every clap drives the output to full scale for ~5 ms and rings ~60 ms
+  (reverb). The IMA clip itself is mangled while it clips (ADPCM at max step), so it can't be used to measure lags.
+  Also seen: small all-channel bursts every ~100 ms (≈ −25 dBFS peak, step + decay) – looks electrical, period fits the
+  Wi-Fi beacon (102.4 ms). Not investigated yet.
+- **Cause (reproduced):** `gen_claps.py` only made 2–4 ms claps without reverb. With room reverb (new args `rt peak`)
+  the old analysis rejected ~2/3 as "kein sauberer Klatscher" (7 ms window caught the reverb) and the trims were off
+  by up to 3 dB (20 ms level window). The detector's peak/RMS ≥ 4 test also misses claps that fill the 20 ms block.
+- **Fix:** correlation window 1 ms before – 3 ms after the onset (64 samples), level window 0.5 ms before – 2 ms after;
+  detector = 18 dB jump + loud (analysis decides). `run_all.sh` runs the calibration test also with reverb (RT60 0.3 s,
+  peak 60000): 100 % right, 0.1 dB rms. The old code fails it.
+- **Visible reason:** `G.calWhy`/`calRejects` → `status.cal.why`/`rejects`; the status page shows it under the clap hint.
+  Cleared on success and on every new request. The rejection log line now has the correlation values too.
+- **Status level:** `@lvl` polled 4×/s on the status tab too (was only Diagnose/Lokalisierung); bar = loudest mic RMS,
+  mark = peak, "übersteuert" when a mic clipped. Browser tests `pegel_4x_pro_sekunde`, `klatscher_abgelehnt_grund`.
+- **Clicks every ~100 ms:** the user found the cause (17:33): Wi-Fi modem sleep wakes the radio at every beacon, the
+  current surge is heard on all mics. Fix: `WiFi.setSleep(false)` (= `WIFI_PS_NONE`) and `WIFI_TX_POWER` 11 dBm
+  (`config.h`), applied in the net task after every radio start (AP and station). With Bluetooth running, coexistence
+  requires modem sleep – it stays on then (log says so). Scenario `wlan_funk_leise`.
+- **Released:** user 17:35 "mach das und geh mit 2.6.1 live" → PR 3 merged, Project-Portfolio synced.
+- **Open:** if claps still fail, ask for the Diagnose log line "Kalibrierung abgelehnt: …" (now with correlations).
+  If clicks remain with Bluetooth on, that is the coexistence modem sleep. CI flake seen once on PR 3:
+  `einstellungen_web_und_usb_gleichzeitig` got "lock busy" instead of "Ungültiger Wert" (USB waited > 2 s for the web
+  save on a loaded runner); passed locally 3× on one core – watch it.
+
 ## Rules from the user (keep them)
 
 1. "frag nächstes mal nach bzw gib mehrere proposals bevor du was änderst" – ask or give proposals before changing
