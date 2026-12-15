@@ -115,7 +115,7 @@ reconnecting, the sender resumes 3 s before the break, and the receiver drops th
 | `health.*` | **Startup guard** and component states (see below) |
 | `audio.*` | I2S setup (slave first, then master), `captureTask`, `AudioLog` ring buffer, level/VAD, `AudioDiag` (RMS, peak, DC, zero fraction, stuck, clipping, inter-mic correlation per 250 ms window) |
 | `calib.*` | Clap calibration: finds the I2S0↔I2S1 offset (in samples) and per-mic level trims from one clap above the centre. Rejects off-centre or quiet claps; stores the result in NVS |
-| `imu_bmi160.*` | BMI160 over I²C: double-tap and motion interrupts, deep-sleep wake on INT1, orientation (sensor sits upside down in the lid: `IMU_IN_LID`), probe and I²C scan for diagnostics. All functions do nothing if the sensor is missing |
+| `imu_bmi160.*` | BMI160 over I²C: double-tap and motion interrupts, deep-sleep wake on INT1, orientation (sensor sits upside down in the lid: `IMU_IN_LID`), probe and I²C scan for diagnostics. One bus lock around every transfer, because the main loop and the USB/Wi-Fi tasks use the sensor at the same time; waits at most 100 ms. All functions do nothing if the sensor is missing |
 | `leds.*` | 3 status LEDs + board LED in their own task (pulsing REC, setup-blink, identify flash, LED test) |
 | `power.*` | Wake reason, USB host detection, battery ADC with **plausibility probe** (a short internal pull-down tells a connected divider from an open pin), deep sleep with wake on charger plug-in and (only if the BMI160 works) double-tap |
 | `settings.*` | `Settings S` in NVS (`Preferences`): load, save, set one key from text, JSON, factory reset |
@@ -247,9 +247,9 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
 - **Boot simulator** (`test/hostsim/`): `sim.cpp` plus functional replacements for the Arduino core,
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
   memory. The **whole firmware** runs on the PC under AddressSanitizer and UBSan, 50–400× faster than real
-  time. `run.py` runs 23 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  time. `run.py` runs 24 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
-  battery logic, live settings, and valid JSON from every interface in every state. Firmware 2.2 fails it with
+  battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), and valid JSON from every interface in every state. Firmware 2.2 fails it with
   the same Bluetooth crash that caused a reboot loop on the real device.
 - **Browser tests** (`test/webserial/`): Playwright drives Chrome against a simulated device
   (`fake_port.js`, as a Web Serial port or a WebUSB device) and a stand-in for ESP Web Tools
@@ -272,7 +272,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
-| 2.3.3 | Settings apply instantly; component states from what the parts deliver (mics), LEDs "unchecked" |
+| 2.3.3 | Settings apply instantly; component states from what the parts deliver (mics), LEDs "unchecked"; I²C bus lock (diagnostics could read the main loop's sensor data) |
 | 2.3.2 | Phone USB connection with time-limited steps and a visible step log |
 | 2.3.1 | Web tool works the same on Android phones (WebUSB) and computers; auto-connect |
 | 2.3 | Startup guard, every part optional, safe mode, built-in USB serial, install over the connected port with a firmware check, test gate before publishing |
