@@ -100,6 +100,30 @@ the `xTaskCreate` lines in `calib/leds/link_ws/storage.cpp`, `web/ui.html` (+ ge
   it changes where library code allocates and can't be checked in the simulator. Only with a device at hand.
 - The public web tool at protofox.at is built from the Project-Portfolio repo; this branch does not update it.
 
+## Code review (15 Dec 2026): proposals
+
+Whole codebase read and checked with `g++ -Wall -Wextra -Wshadow` (clean), clang-tidy (bugprone/analyzer: no real
+findings) and ruff (two trivial ones). Nothing below was tried on the device. Status is updated as items get done.
+
+| # | Area | Problem | Proposed fix | Status |
+|---|---|---|---|---|
+| 1 | Security | The setup code (setup Wi-Fi password and default admin password) is computed from the MAC with code that is public in this repo. The hotspot broadcasts the MAC as its BSSID, so anyone nearby can compute the code, join the setup Wi-Fi (open 5 min after every power-on) and, if the admin password was never changed, log in on the LAN and flash firmware (OTA). | Random code, generated once while the radio runs (true random numbers), stored in its own NVS namespace (survives factory reset). | open |
+| 2 | Security | No CSRF protection: a website open in the same browser can POST settings (e.g. point `ws_url` at another server) or upload firmware; the browser adds cached Basic-auth credentials. | Require a custom header (`X-MicArray`) on every changing request; cross-site forms can't set it and cross-site `fetch` needs a CORS preflight the device never grants. | open |
+| 3 | Security | `empfaenger.py ws` accepts audio before (or without) the `hello` message, so `--token` can be bypassed and anyone on the LAN can write files. | Drop audio until a `hello` (with a valid token, if set) has arrived. | open |
+| 4 | Recordings | The receiver only prints the calibration (incl. `applied_from_frame`: from which frame mics 2/4 are time-corrected), doesn't fill gaps > 60 s (timeline gets shorter), and doesn't log gaps. | JSON next to each WAV (device, firmware, mic geometry, calibration, start time, gaps); fill gaps up to 10 min, log every gap. | open |
+| 5 | Recordings | `AudioLog::read` skips ahead silently when an output is > 45 s behind (Wi-Fi, USB, BLE, SD). | Count skipped frames per output, show them in the diagnostics and status. | open |
+| 6 | Recordings | The calibration is written to flash during the first recording (after the clap). With 2.4.3's 100 ms DMA slack a slow flash erase could drop a block. | Store it when the recording stops (or confirm with the overrun counter that it never drops). | open |
+| 7 | Robustness | The crash counter resets only after 10 min uptime and survives deep sleep, so rare crashes spread over many short sessions end in safe mode. | Also reset it on a clean sleep after ≥ 2 min uptime. | open |
+| 8 | Robustness | Web and USB settings changes share one backup copy of the settings without a lock; a failed change from one side can roll back the other. | Mutex around apply + finish. | open |
+| 9 | Robustness | WebSocket commands from the server are matched by substring: any message containing `"start"` starts a recording. | Parse the `cmd` / `type` field. | open |
+| 10 | Memory | Task stacks are sized by guess. | Trim from the new "Stack frei" numbers after a long recording (est. 10–15 kB). | open (needs device numbers) |
+| 11 | Build | CI installs the newest NeoPixel/WebSockets libraries; no check that generated UI files are committed. | Pin `Adafruit NeoPixel@1.16.0`, `WebSockets@2.7.2`; `build_ui.py` + `git diff --exit-code` in CI. | open |
+| 12 | Hardware | The ESP is powered from the battery node of the TP4056 while charging, so the charger may never see "full" and keeps the cells at 4.2 V for hours on USB power (ages them). | Load-sharing P-MOSFET + Schottky, or a charger with power path. | open |
+| 13 | Project | Several pucks can't be aligned: the firmware sends no shared timestamp. | Wi-Fi TSF or NTP time in the `rec`/status messages, drift estimate in the receiver; then the laptop pipeline (DoA/beamforming, diarization, Whisper). | open |
+
+Smaller notes: the BLE stream starts at "now", not at the start of the recording; `statusJson` for BLE uses a 200-byte
+buffer that long file names nearly fill; ruff: unused `import sys` in `empfaenger.py`.
+
 ## Merge
 
 After the device test: merge `bt-off-memory` into `main` (version is already 2.4.3 in `config.h`, README and the
