@@ -394,8 +394,9 @@ async def main():
                            (len([l for l in r["log"] if "@clipdel" in l]) == 2 and "2 Teile" in "".join(r["confirms"]), "Löschen: " + str([l for l in r["log"] if "@clipdel" in l])),
                            ("Aufnahme 3" not in r["mid"]["list2"] and "clip_0005" in r["mid"]["list2"], "nach dem Löschen: " + r["mid"]["list2"])],
                 init=clipinit, **extra)
-        await scenario(b, "letzte_15s_waehrend_aufnahme_gesperrt", dict(v26c, replies={"status": dict(status, rec=True, cloud=True)}),
-            [("wait", 1500), recjs], lambda r: [(r["mid"]["back"], "„Letzte 15 s“ während der Aufnahme nicht gesperrt"),
+        await scenario(b, "letzte_15s_waehrend_aufnahme_gesperrt", dict(v26c, replies={"status": dict(status, rec=True, cloud=True, skip_s=12.34)}),
+            [("wait", 1500), recjs, mid("{ hint: document.querySelector('#stHint').innerText }")],
+            lambda r: [(r["mid"]["back"], "„Letzte 15 s“ während der Aufnahme nicht gesperrt"), ("Lücken (12,3 s)" in r["mid"]["hint"], "Lücken nicht gemeldet: " + r["mid"]["hint"]),
                                                 (r["mid"]["dest"].replace("\n", " ").startswith("Speichert in: Gerät · Server"), "Ziele: " + r["mid"]["dest"])])
         # ---------- Versionsauswahl und Changelog (firmware/versions.json, gebaut von tools/fw_archive.py) ----------
         sys.path.insert(0, os.path.join(FW, "tools")); import fw_archive

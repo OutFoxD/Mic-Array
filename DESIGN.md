@@ -43,6 +43,7 @@ a microphone in a meeting room, often on a phone, often without knowing the hard
 |---|---|---|
 | Binary setting that takes effect at once | **Switch** (`input.swi`, `role="switch"`) | checkbox, two-option select, "0 = aus" on a slider |
 | A value in a range | Slider with the value as text next to the label | number field |
+| Something that can be off **or** set to a value (touch threshold, auto-off time) | Switch, and the slider directly below it only while on; on = the last value used | "0 = aus" at the end of a slider |
 | 3+ exclusive options | Select (or segmented buttons if ≤ 4 short options) | switches |
 | Text that is applied on its own (name, server address, time zone) | Text field, applied when the field is left (✓ gespeichert) | Save button |
 | Credentials (Wi-Fi password, admin password) | Fields + one button per group, because half-typed values must not be applied | apply on blur |
@@ -50,6 +51,7 @@ a microphone in a meeting room, often on a phone, often without knowing the hard
 | Destructive action (delete, factory reset) | Button with red text, always confirm, or a 🗑 icon button in lists | |
 | Item actions in a list | Icon buttons on the right, always in the order ▶ ⬇ 🗑 | text links |
 | State of a part | Chip `.st ok / warn / err` | coloured text alone |
+| State line at the top of a card | `.state`: bold word (`b.ok / warn / err`) + one `small` line of detail | a row in a table |
 | Problem the user must act on | Banner at the top (`.banner`, `.err`) or an inline hint under the related control with a link (`data-goto`) | toast |
 | Short confirmation | Toast (3.5 s) | banner |
 | Long explanation | `<details class="more">` folded, summary as a question ("Wann öffnet es sich?") | always-visible paragraphs |

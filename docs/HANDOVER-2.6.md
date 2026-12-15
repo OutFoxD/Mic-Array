@@ -1,4 +1,4 @@
-Status: läuft (15 Dec 2026, 17:05 – UI 2.6 goes to a new chat 1; review items 9, 8, 7, 5 are done by chat 2 in thread „Offene Punkte aus Handover weiterführen“)
+Status: läuft (15 Dec 2026, 17:30 – UI 2.6 done and merged with review items 9, 8, 7, 5 on `claude/project-thread-6m4wd9`, version 2.6.0, PR to `main` open; waiting for the user's go to merge and release)
 
 # Handover 2.6 – two chats in parallel
 
@@ -25,6 +25,21 @@ State on 15 Dec 2026, 14:55. Written by chat 1 for chat 2. **Chat 2: read this f
   the release as in "Who does what"). This chat becomes chat 2 again (firmware: review items 9, 8, 7, 5) on branch
   `claude/project-thread-1n76qb`; it writes to `docs/STATUS-CHAT2.md`. New chat 1: start your branch from
   `claude/project-thread-1n76qb` (it holds all of `fw-2.6`), merge it again later for items 9–5.
+
+- **15 Dec, 17:30 (new chat 1):** UI plan points 1–6 done on branch **`claude/project-thread-6m4wd9`** (from
+  `claude/project-thread-1n76qb`), then chat 2's review items 9, 8, 7, 5 merged in (`d63de4d`). On top: status page shows
+  „Aufnahme hat Lücken (x s)“ when `status.skip_s > 0`; a settings answer with `error` but no `key` (the new settings lock)
+  is shown as its text. `FW_VERSION` 2.6.0, changelog, README (interfaces, versions, tests), ANLEITUNG, DESIGN.md (two new
+  rows: switch + slider, `.state` line). Tests: `sh test/run_all.sh` → 62 scenarios, ALLES OK; `python3
+  test/webserial/run.py` → 59 scenarios incl. the real ESP Web Tools 10.5.2, 0 Fehler (15 new: forget device ×3,
+  switches, switch + slider, Wi-Fi card ×5, recordings in parts ×2, „Letzte 15 s“ blocked + gap hint). Not tested on the
+  board. Open: merge the PR to `main` and sync Project-Portfolio after the user's go; review item 6 waits for a device
+  number (long recording → `diag` overruns).
+  Choices made without asking (all inside the approved plan, easy to change): Wi-Fi state „Fehler“ only from 3 failed
+  attempts (like the Diagnose hint), below that „Sucht …“ with the reason; a recording group is titled „Aufnahme <rec>“,
+  its WAV `aufnahme_<rec>.wav`; while a recording runs and has no finished part yet, the list shows „Aufnahme n läuft – der
+  erste Teil erscheint nach 30 s“; 🗑 of the running group is disabled; forgetting the connected device disconnects it
+  like „Trennen“ (no auto-connect to another one); „Speichert in:“ shows the planned destinations while not recording.
 
 ### UI plan for the new chat 1 (read with `docs/STATUS-CHAT2.md` for the JSON)
 

@@ -10,6 +10,10 @@ im Web-Tool und auf der Update-Seite des Geräts (tools/fw_archive.py).
 - Neuer Schalter „Mit WLAN verbinden“: WLAN aus, ohne die Zugangsdaten zu vergessen.
 - Alle An/Aus-Einstellungen sind Schalter (auch Bluetooth); Touchfläche und automatisches Ausschalten haben einen Schalter und einen Regler, der nur sichtbar ist, wenn sie an sind. Was zu einem Schalter gehört, erscheint erst, wenn er an ist.
 - Gerätemenü: Geräte mit 🗑 vergessen.
+- Fällt ein Ausgang (Server, SD-Karte, Gerät …) über 45 s zurück, meldet die Status-Seite und die Diagnose die Lücke.
+- Server-Befehle werden genau gelesen: nur noch `{"cmd":"start"}` startet eine Aufnahme, nicht jede Nachricht mit „start“ darin.
+- Einstellungen gleichzeitig über WLAN und USB ändern: keine Seite macht die andere mehr rückgängig.
+- Seltene Abstürze an verschiedenen Tagen führen nicht mehr in den Sicherheitsmodus.
 
 ## 2.5.0
 - Kurzaufnahmen im Gerät, ohne SD-Karte: aufnehmen bis Stopp (höchstens 30 s) oder „Letzte 15 s sichern“; anhören, als WAV-Datei laden, löschen. Wird der Platz knapp, ersetzt die neue die älteste – Flash und PSRAM laufen nie voll.

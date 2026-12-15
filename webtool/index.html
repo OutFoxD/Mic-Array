@@ -914,6 +914,7 @@ function render() {
   else if (!m && silent && s.rec) hint.push('<b style="color:var(--red)">Die Mikrofone liefern nur Nullen.</b> <a href="#" data-goto="diag">Diagnose</a>');
   if (s.rec && !dest.length) hint.push('<b style="color:var(--warn)">Die Aufnahme läuft, aber nichts nimmt das Audio an</b> – kein Server verbunden' +
     (s.sd && s.sd.fitted === false ? '' : ', keine SD-Karte') + '. Das Gerät hält nur die letzten 45 s vor.' + (s.clips ? ' Im Gerät speichern: <a href="#" data-goto="files">Aufnahmen</a>.' : ''));
+  if (s.skip_s > 0) hint.push(`<b style="color:var(--warn)">Aufnahme hat Lücken (${String(Math.round(s.skip_s * 10) / 10).replace('.', ',')} s).</b> <a href="#" data-goto="diag">Diagnose</a> zeigt, welcher Ausgang nicht hinterherkam.`);
   $('#stHint').innerHTML = hint.join('<br>'); $('#stHint').classList.toggle('hide', !hint.length);
   $('#setupBanner').classList.toggle('hide', !(s.setup && !savedSsid)); $('#hostHint').textContent = 'http://' + (s.wifi ? s.wifi.host : '');
   $('#sDev').innerHTML = rows([
@@ -1059,7 +1060,7 @@ async function apply(pairs, el) {                     // pairs: {key: value}
   for (const [k, v] of Object.entries(pairs)) p.append(k, v);
   try {
     const r = await API.save(p);
-    if (!r.ok) { toast(`Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig`, true); Object.keys(pairs).forEach(revert); return false; }
+    if (!r.ok) { toast(r.key || !r.error ? `Nicht übernommen: Wert bei „${r.key || '?'}“ ungültig` : 'Nicht übernommen: ' + r.error, true); Object.keys(pairs).forEach(revert); return false; }
     for (const [k, v] of Object.entries(pairs)) {
       if (/pass/.test(k)) continue;
       const f = fieldOf(k);
