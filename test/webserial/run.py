@@ -42,8 +42,8 @@ def real_ewt():
     return REAL_EWT
 
 async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=False, init=None):
-    fake = dict(fake); fake.setdefault("replies", {})
-    fake["replies"].update({"info": info, "status": status, "settings": settings, "set": {"ok": True, "restart": False}})
+    fake = dict(fake)
+    fake["replies"] = {"info": info, "status": status, "settings": settings, "set": {"ok": True, "restart": False}, **fake.get("replies", {})}
     if "diag" in fake: fake["replies"]["diag"] = fake.pop("diag")
     opts = {"viewport": {"width": 412, "height": 915}, "is_mobile": True, "has_touch": True} if mobile else {"viewport": {"width": 820, "height": 1400}}
     ctx = await b.new_context(user_agent=ua, **opts) if ua else await b.new_context(**opts)
@@ -80,7 +80,7 @@ async def scenario(b, name, fake, steps, expect, ua=None, mobile=False, real=Fal
         wideX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         guardBtn: !document.querySelector('#guardBtn').classList.contains('hide'),
         banner: document.querySelector('#connBanner').classList.contains('hide') ? '' : document.querySelector('#connBanner').innerText,
-        mid: window.__mid || {}, bleVal: window.__bleVal, dev: document.querySelector('#dev').innerText, menu: window.__menu || '' })""")
+        mid: window.__mid || {}, bleVal: window.__bleVal, confirms: window.__confirms || [], dev: document.querySelector('#dev').innerText, menu: window.__menu || '' })""")
     await ctx.close()
     problems = [f"Seitenfehler: {e}" for e in errs] + [m for ok, m in expect(res) if not ok]
     if mobile and res["wideX"] > 0: problems.append(f"Seite breiter als das Handy ({res['wideX']} px seitlich)")
@@ -174,6 +174,20 @@ async def main():
             [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), ("select", "select[name=ble]", "0"), ("wait", 300),
              ("js", "window.__bleVal = document.querySelector('select[name=ble]').value")],
             lambda r: [(not sets(r), "trotz Abbrechen gesendet: " + str(sets(r))), (r["bleVal"] == "1", f"Auswahl nicht zurückgesetzt: {r['bleVal']!r}")])
+        # ---------- Bluetooth ab 2.4.3: aus (0) / an (2), Einschalten nur nach der Speicher-Warnung ----------
+        opts = ("js", "window.__mid = { opts: [...document.querySelector('select[name=ble]').options].map(o => o.value + '=' + o.text).join(' | '), "
+                      "val: document.querySelector('select[name=ble]').value }")
+        new_fw = {"ids": ESP, "fw": "2.4.3", "elf": "ccccccccc", "granted": True, "replies": {"settings": dict(settings, ble=0)}}
+        await scenario(b, "bluetooth_einschalten_warnt", new_fw,
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), opts, ("select", "select[name=ble]", "2"), ("wait", 300)],
+            lambda r: [(r["mid"]["opts"].startswith("0=aus") and "2=an" in r["mid"]["opts"] and "1=" not in r["mid"]["opts"], "Auswahl falsch: " + r["mid"]["opts"]),
+                       (r["mid"]["val"] == "0", f"ab Werk nicht aus: {r['mid']['val']!r}"),
+                       (sets(r) == ['> main @set ble=2'], "gesendet wurde: " + str(sets(r))),
+                       ("Arbeitsspeicher" in "".join(r.get("confirms", [])), "keine Warnung vor dem Einschalten: " + str(r.get("confirms")))],
+            init="window.__confirms = []; window.confirm = m => (window.__confirms.push(m), true)")
+        await scenario(b, "bluetooth_automatisch_alt", dict(new_fw, fw="2.4.2", replies={"settings": dict(settings, ble=1)}),
+            [("wait", 900), ("click", "nav button[data-t=settings]"), ("wait", 400), opts],
+            lambda r: [("1=automatisch" in r["mid"]["opts"] and r["mid"]["val"] == "1", "'automatisch' der Firmware 2.4.2 nicht angezeigt: " + str(r["mid"]))])
         # ---------- mehrere Geräte: wechseln, hinzufügen, trennen ----------
         two = {"ids": ESP, "fw": "2.4.1", "elf": "aaaaaaaaa", "granted": True, "second": {"ids": COM, "fw": "2.4.0", "elf": "bbbbbbbbb", "device": "MicArray-BEEF", "granted": True}}
         menu = ("js", "window.__menu = (window.__menu || '') + ' || ' + document.querySelector('#devMenu').innerText")

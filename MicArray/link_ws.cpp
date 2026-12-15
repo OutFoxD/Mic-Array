@@ -265,7 +265,7 @@ void wsLinkReconfigure(uint8_t what) {
 
 void wsLinkBegin() {
   runNet = true;
-  xTaskCreatePinnedToCore(netTask, "net", 8192, nullptr, 3, &netHandle, 0);
+  xTaskCreatePinnedToCore(netTask, "net", STACK_NET, nullptr, 3, &netHandle, 0);
 }
 
 bool wsLinkBusy() { return G.cloud && pendingFinish; }

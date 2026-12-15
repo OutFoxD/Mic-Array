@@ -428,8 +428,8 @@ void setup() {
       bleLinkBegin();
       healthLeave(M_BLE, G.bleState == 1 ? ModState::Ok : ModState::Failed, G.bleState == 1 ? "" : "Start fehlgeschlagen");
     }
-  } else healthSet(M_BLE, ModState::Off, S.bleMode == 0 || !BLE_ENABLE ? "in den Einstellungen aus" :
-                   "automatisch aus: WLAN eingetragen (spart Arbeitsspeicher)");
+  } else healthSet(M_BLE, ModState::Off, !BLE_ENABLE ? "nicht eingebaut (BLE_ENABLE 0)" :
+                   "in den Einstellungen aus (braucht fast den ganzen Arbeitsspeicher)");
   feedLoopWDT();
   if (healthMayStart(M_WIFI)) {                 // der Funk startet im WLAN-Task (auch dort überwacht)
     healthSet(M_WIFI, ModState::Off, "startet im Hintergrund");

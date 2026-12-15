@@ -181,8 +181,9 @@ Channel n = Mic n at 45° + (n−1)·90°, 50 mm from the centre; the arrow on t
 **Commands** (`cmd`): `rec_on`, `rec_off`, `recal`, `forget_cal`, `identify`, `ledtest`, `sleep`,
 `restart`, `setup_on`, `setup_off`, `bootloader`, `guard_clear`, `factory`.
 
-**Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble` (0 off, 1 automatic = only
-without a saved Wi-Fi, 2 always; BLE and Wi-Fi together leave almost no internal RAM for connections), `sd`,
+**Settings keys** (`set`): `name`, `wifi_ssid`, `wifi_pass`, `ws_enable`, `ws_url`, `ws_token`, `ble` (0 off = default, 2 on;
+`1`/"automatic" from 2.4.1–2.4.2 is stored as off. Bluetooth takes almost all internal RAM: measured 0 kB free with it, 82 kB
+without, and phones then fail to join the setup Wi-Fi), `sd`,
 `cal`, `rec_on_usb`, `idle_min`, `tap`, `touch` (threshold in %, 0 = off), `led`, `onboard_led`, `onboard_bright`, `tz`,
 `admin_pass`, `bench`.
 All of them take effect immediately; only a Bluetooth change that starts or stops it restarts the device.
@@ -193,6 +194,16 @@ calibration JSON. The binary messages are the audio packets. Server → device: 
 `identify`, `status`.
 
 **BLE**: service `8e7f0001-4d41-4b45-9b51-4d4943415252`, audio notify `…0002`, commands `…0003`, status `…0004`.
+
+### Internal RAM
+
+Wi-Fi, Bluetooth, lwIP and all task stacks share the ~300 kB of internal RAM; the 8 MB PSRAM holds the audio ring buffer
+and, since 2.4.3, every large work buffer. What still sits in internal RAM on purpose: the I²S DMA buffers
+(`I2S_DMA_BLOCKS` × 2.5 kB per bus, 6 = 100 ms of slack while the audio task waits, e.g. during flash writes) and the task
+stacks (`STACK_*` in `config.h`). Response texts (JSON, diagnostics), command lines and the audio work buffers are
+allocated in PSRAM on first use (`TextBuf`, `bigAlloc`), and the web server sends JSON straight from that buffer instead
+of copying it into a `String`. The diagnostics show free RAM, the largest free block, the lowest free stack per task since
+boot and lost DMA blocks per bus, so stacks and DMA depth can be tuned from real measurements.
 
 ### Setup Wi-Fi ("Einrichtungs-WLAN")
 
@@ -207,10 +218,10 @@ Closed by hand it stays closed until the Wi-Fi has connected again. Timings are 
 `@diag` / `/api/diag` returns component states (with the mic summary "x of 4 ok"), the startup guard, per-mic
 level, DC, zero fraction, stuck and clipping, I²S bus health, inter-mic correlation, the BMI160 probe, an
 optional I²C scan, touch pad values (raw, baseline, change in %), BOOT button, chip temperature, the LED test state
-and what blue currently shows, power readings, Wi-Fi state (connected / searching / setup Wi-Fi with client count)
-and system info. It also lists hints that point to the
+and what blue currently shows, power readings, Wi-Fi state (connected / searching / setup Wi-Fi with client count),
+memory (free internal RAM, largest block, minimum, free stack per task, lost I²S DMA blocks) and system info. It also lists hints that point to the
 likely cause, for example "bridge GPIO4↔15 missing", "L/R pin on the wrong side", "data line swapped",
-"BMI160 at 0x69: SAO high", or "battery sense line open". The UI's *Diagnose* tab and the `DIAG` command show the same data.
+"BMI160 at 0x69: SAO high", "battery sense line open", or "only x kB RAM free: Bluetooth takes almost all of it". The UI's *Diagnose* tab and the `DIAG` command show the same data.
 
 ---
 
@@ -271,11 +282,13 @@ python3 tools/build_ui.py && sh test/run_all.sh && python3 test/webserial/run.py
   FreeRTOS (tasks as threads), I²S, I²C with a BMI160 model, Wi-Fi, BLE, NVS, ADC, deep sleep and RTC
   memory, touch, the BOOT pin, the temperature sensor and Wi-Fi (networks that come and go, a phone on the setup
   Wi-Fi, a "driver" that keeps searching like the real one). The **whole firmware** runs on the PC under AddressSanitizer
-  and UBSan, 50–400× faster than real time. `run.py` runs 34 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
+  and UBSan, 50–400× faster than real time. `run.py` runs 37 scenarios over several boots: parts missing, failing, hanging or crashing (BLE,
   Wi-Fi, I²C, ADC, PSRAM, NVS), brownout, runtime crashes → safe mode, sleep only with a wake source,
   battery logic, live settings, two tasks on the I²C bus at once (the mock crashes on any overlap), setup Wi-Fi rules
   and the blue LED, no Wi-Fi search while a phone is on the setup Wi-Fi, touch (tap, hold, wet lid, wake, false wakes,
-  touch as the only wake source), BOOT button (incl. stuck), temperature, and valid JSON from every interface in every state. Firmware 2.2 fails it with
+  touch as the only wake source), BOOT button (incl. stuck), temperature, Bluetooth off by default and old settings migrated,
+low-memory hints, the per-task stack list, lost DMA blocks when the audio task stalls (the I²S model uses the configured
+DMA depth), and valid JSON from every interface in every state. Firmware 2.2 fails it with
   the same Bluetooth crash that caused a reboot loop on the real device.
 - **Browser tests** (`test/webserial/`): Playwright drives Chrome against a simulated device
   (`fake_port.js`, as a Web Serial port or a WebUSB device) and a stand-in for ESP Web Tools
@@ -298,6 +311,7 @@ an automix of the best device. It reports a band-weighted signal-to-noise ratio 
 
 | Version | Change |
 |---|---|
+| 2.4.3 | Bluetooth **off by default** ("automatic" removed: with Bluetooth on, 0 kB RAM were left and phones couldn't join the setup Wi-Fi); about 38 kB more free internal RAM, estimated from the buffer sizes (response buffers, command lines and audio work buffers in PSRAM, I²S DMA 8 → 6 blocks, JSON sent without a `String` copy); diagnostics show largest free block, free stack per task, lost DMA blocks and a low-memory hint |
 | 2.4.2 | Web tool: device menu (switch between several boards, add, disconnect); names remembered per USB ID; auto-connect prefers the last used board |
 | 2.4.1 | Bluetooth automatic (only without saved Wi-Fi) – frees RAM; web tool keeps asking a booting device, console reachable without answers, "ESP neu starten" over the control lines, recognises flash mode / crash loops, leaves the COM socket's control lines alone |
 | 2.4.0 | Touch pad (GPIO14), BOOT button, chip temperature; setup Wi-Fi opens by itself after power-on and when the saved Wi-Fi is gone, without breaking phone connections; blue LED shows Wi-Fi |

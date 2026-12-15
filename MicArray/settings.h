@@ -13,7 +13,7 @@ struct Settings {
   bool     wsEnable;
   char     wsUrl[128];          // ws://host:port/pfad  oder  wss://…
   char     wsToken[65];         // optional, wird im hello + als Header mitgeschickt
-  uint8_t  bleMode;             // Bluetooth: 0 aus, 1 automatisch (nur ohne eingetragenes WLAN), 2 immer
+  uint8_t  bleMode;             // Bluetooth: 0 aus (Voreinstellung), 2 an. (1 = "automatisch" aus 2.4.1–2.4.2 wird zu aus)
   bool     sdEnable;
   bool     calEnable;
   bool     recOnUsb;
@@ -42,8 +42,10 @@ size_t      settingsJson(char* out, size_t len);   // ohne Passwörter
 const char* setupCode();                     // 8 Ziffern, aus der MAC abgeleitet (WLAN- und Admin-Passwort ab Werk)
 const char* adminPassword();                 // S.adminPass oder setupCode()
 bool        wifiConfigured();
-// Soll Bluetooth laufen? BLE und WLAN zusammen brauchen fast den ganzen internen Arbeitsspeicher – dann fehlt er
-// für die Verbindungen (Seite im Einrichtungs-WLAN bricht ab). Deshalb "automatisch": nur, wenn kein WLAN eingetragen ist.
+// Soll Bluetooth laufen? Nur, wenn es in den Einstellungen an ist. BLE braucht fast den ganzen internen Arbeitsspeicher
+// (am Gerät gemessen: mit BLE 0 kB frei, ohne 82 kB) – dann fehlt er für WLAN-Verbindungen, das Handy kommt nicht ins
+// Einrichtungs-WLAN ("Verbindungsfehler"). "Automatisch" (nur ohne eingetragenes WLAN) half dabei nicht: genau ohne
+// eingetragenes WLAN braucht das Einrichtungs-WLAN den Speicher am dringendsten. Deshalb ab 2.4.3 aus ab Werk.
 bool        bleWanted(uint8_t mode);
 inline bool bleWanted() { return bleWanted(S.bleMode); }
 size_t      jstr(char* out, size_t len, const char* s);   // "…" mit JSON-Escapes

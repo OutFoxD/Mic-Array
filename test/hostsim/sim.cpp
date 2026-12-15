@@ -175,16 +175,25 @@ static void monitor() {
 // ---------------- Aufgaben ----------------
 struct TaskExit {};
 struct SimTask {
-  std::string name; std::mutex m; std::condition_variable cv; uint32_t notify = 0;
+  std::string name; std::mutex m; std::condition_variable cv; uint32_t notify = 0; std::atomic<bool> alive{true};
 };
 static thread_local SimTask* self = nullptr;
 static SimTask loopTask{"loopTask"};
+static std::mutex tasksMx;
+static std::vector<SimTask*> tasks;
 void* sim_task_self() { return self ? self : &loopTask; }
+void* sim_task_find(const char* name) {
+  if (!strcmp(name, "loopTask")) return &loopTask;
+  std::lock_guard<std::mutex> l(tasksMx);
+  for (SimTask* t : tasks) if (t->alive && t->name == name) return t;
+  return nullptr;
+}
 void* sim_task_create(void (*fn)(void*), void* arg, const char* name) {
   SimTask* t = new SimTask(); t->name = name ? name : "?";
+  { std::lock_guard<std::mutex> l(tasksMx); tasks.push_back(t); }
   std::thread([t, fn, arg]() {
     self = t;
-    try { fn(arg); } catch (TaskExit&) { return; }
+    try { fn(arg); } catch (TaskExit&) { t->alive = false; return; }
     char b[80]; snprintf(b, sizeof(b), "Task \"%s\" kehrte zurück", t->name.c_str());
     sim_crash(ESP_RST_PANIC, b);                 // auf dem ESP ein Absturz
   }).detach();
@@ -378,10 +387,14 @@ uint8_t TwoWire::requestFrom(int a, int n) {
 }
 
 // ---------------- I2S ----------------
-struct i2s_chan_t { int port; bool on; uint64_t due; };
+struct i2s_chan_t { int port; bool on; uint64_t due; uint32_t desc; i2s_isr_callback_t ovf; void* ctx; };
 esp_err_t i2s_new_channel(const i2s_chan_config_t* c, i2s_chan_handle_t*, i2s_chan_handle_t* rx) {
   if (sim_fail("i2s_fail")) return ESP_FAIL;
-  *rx = new i2s_chan_t{(int)c->id, false, 0}; return ESP_OK;
+  *rx = new i2s_chan_t{(int)c->id, false, 0, c->dma_desc_num, nullptr, nullptr}; return ESP_OK;
+}
+esp_err_t i2s_channel_register_event_callback(i2s_chan_handle_t h, const i2s_event_callbacks_t* cb, void* ctx) {
+  if (h->on) return ESP_FAIL;                                        // wie ESP-IDF: nur vor i2s_channel_enable
+  h->ovf = cb ? cb->on_recv_q_ovf : nullptr; h->ctx = ctx; return ESP_OK;
 }
 esp_err_t i2s_channel_init_std_mode(i2s_chan_handle_t, const i2s_std_config_t*) { return ESP_OK; }
 esp_err_t i2s_channel_enable(i2s_chan_handle_t h) { h->on = true; h->due = sim_micros(); return ESP_OK; }
@@ -393,12 +406,21 @@ esp_err_t i2s_channel_read(i2s_chan_handle_t h, void* buf, size_t n, size_t* got
   if (h->port == 1 && sim_fail("bus1_noclk")) { sim_sleep_ms(timeoutMs); return ESP_ERR_TIMEOUT; }
   long crashAt = sim_param("i2s_crash_at", -1);                     // Absturz im Audio-Task zur Laufzeit
   if (crashAt >= 0 && sim_millis() >= (uint32_t)crashAt) sim_crash(ESP_RST_PANIC, "im Audio-Task");
+  // Audio-Task hängt einmal (z. B. Flash wird geschrieben): SIM_FAIL=i2s_stall_at:<ms>,i2s_stall_ms:<ms>
+  static std::atomic<bool> stalled{false};
+  long stallAt = sim_param("i2s_stall_at", -1);
+  if (stallAt >= 0 && h->port == 0 && sim_millis() >= (uint32_t)stallAt && !stalled.exchange(true))
+    sim_sleep_ms((uint32_t)sim_param("i2s_stall_ms", 300));
   // Wie der DMA: ein Block ist fertig, wenn seine Zeit (16 kHz) um ist. Hinkt der Leser hinterher, liegen bis zu
-  // 8 Blöcke bereit (dma_desc_num) – so passt die Datenmenge zur virtuellen Zeit, auch auf einem langsamen Rechner.
+  // dma_desc_num Blöcke bereit – so passt die Datenmenge zur virtuellen Zeit, auch auf einem langsamen Rechner.
   size_t frames = n / 8;                                             // 2 Kanäle x 32 bit
   uint64_t dur = frames * 1000000ULL / 16000, now = sim_micros();
   if (h->due > now) sim_sleep_ms((uint32_t)((h->due - now) / 1000) + 1);
-  else if (now > h->due + 8 * dur) h->due = now - 8 * dur;          // DMA übergelaufen: Älteres fehlt
+  else if (now > h->due + h->desc * dur) {                           // DMA übergelaufen: Älteres fehlt
+    uint64_t lost = (now - h->due) / dur - h->desc;
+    for (uint64_t i = 0; i < lost && h->ovf; i++) h->ovf(h, nullptr, h->ctx);
+    h->due = now - h->desc * dur;
+  }
   h->due += dur;
   int32_t* p = (int32_t*)buf;
   for (size_t i = 0; i < n / 4; i++) p[i] = sim_fail("no_mics") ? 0 : (int32_t)((rand() % 4001 - 2000) * 256);

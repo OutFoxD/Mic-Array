@@ -39,7 +39,16 @@ static bool auth() {
 
 static void sendJson(int code, const char* js) {
   server->sendHeader("Cache-Control", "no-store");
-  server->send(code, "application/json", js);
+  server->send_P(code, "application/json", js, strlen(js));   // direkt aus dem Puffer, ohne Kopie als String
+}
+
+// Ein Antwortpuffer für alle Seiten (sie laufen nacheinander im Web-Task), im PSRAM
+static TextBuf<4096> page;
+template <typename F> static void sendBig(F fill) {
+  char* js = page.get();
+  if (!js) { sendJson(503, "{\"ok\":false,\"error\":\"kein Speicher\"}"); return; }
+  fill(js, page.size);
+  sendJson(200, js);
 }
 
 static void sendGz(const uint8_t* data, size_t len, const char* type) {
@@ -65,15 +74,15 @@ static void routes() {
 
   server->on("/api/status", HTTP_GET, [] {
     if (!auth()) return;
-    static char js[1400]; apiStatus(js, sizeof(js)); sendJson(200, js);
+    sendBig([](char* js, size_t n) { apiStatus(js, n); });
   });
   server->on("/api/info", HTTP_GET, [] {
     if (!auth()) return;
-    static char js[500]; apiInfo(js, sizeof(js)); sendJson(200, js);
+    sendBig([](char* js, size_t n) { apiInfo(js, n); });
   });
   server->on("/api/settings", HTTP_GET, [] {
     if (!auth()) return;
-    static char js[1100]; settingsJson(js, sizeof(js)); sendJson(200, js);
+    sendBig([](char* js, size_t n) { settingsJson(js, n); });
   });
   server->on("/api/settings", HTTP_POST, [] {
     if (!auth()) return;
@@ -92,11 +101,11 @@ static void routes() {
   });
   server->on("/api/diag", HTTP_GET, [] {
     if (!auth()) return;
-    static char js[4096]; apiDiag(js, sizeof(js), server->hasArg("full")); sendJson(200, js);
+    sendBig([](char* js, size_t n) { apiDiag(js, n, server->hasArg("full")); });
   });
   server->on("/api/scan", HTTP_GET, [] {
     if (!auth()) return;
-    static char js[2600]; apiScan(js, sizeof(js)); sendJson(200, js);
+    sendBig([](char* js, size_t n) { apiScan(js, n); });
   });
 
   // ---- Aufnahmen auf der SD-Karte ----
@@ -218,7 +227,7 @@ void webBegin() {
   server->begin();
   runWeb = true;
   lastReq = millis();
-  xTaskCreatePinnedToCore(webTask, "web", 8192, nullptr, 2, &webHandle, 0);
+  xTaskCreatePinnedToCore(webTask, "web", STACK_WEB, nullptr, 2, &webHandle, 0);
 }
 
 void webStop() {

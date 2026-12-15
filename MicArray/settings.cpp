@@ -17,7 +17,7 @@ void settingsDefaults() {
   copyStr(S.wifiPass, sizeof(S.wifiPass), WIFI_PASS);
   S.wsEnable = true;
   copyStr(S.wsUrl, sizeof(S.wsUrl), WS_URL);
-  S.bleMode = BLE_ENABLE ? 1 : 0;
+  S.bleMode = 0;                                // Bluetooth aus ab Werk (siehe bleWanted)
   S.sdEnable = true;
   S.calEnable = CAL_ENABLE;
   S.recOnUsb = START_REC_ON_USB;
@@ -45,9 +45,9 @@ void settingsLoad() {
   S.wsEnable = p.getBool("ws_en", S.wsEnable);
   getS(p, "ws_url", S.wsUrl, sizeof(S.wsUrl));
   getS(p, "ws_tok", S.wsToken, sizeof(S.wsToken));
-  if (p.isKey("blemode")) S.bleMode = p.getUChar("blemode", S.bleMode);
-  else if (p.isKey("ble")) S.bleMode = p.getBool("ble", true) ? 1 : 0;    // bis 2.4.0: an/aus -> an wird "automatisch"
-  if (S.bleMode > 2) S.bleMode = 1;
+  // Nur ein ausdrücklich eingeschaltetes Bluetooth (2) bleibt an. "Automatisch" (1, Firmware 2.4.1–2.4.2) und der alte
+  // Schalter "ble" (bis 2.4.0) werden zu aus: mit Bluetooth fehlt der Arbeitsspeicher fürs Einrichtungs-WLAN.
+  if (p.isKey("blemode")) S.bleMode = p.getUChar("blemode", 0) == 2 ? 2 : 0;
   S.sdEnable = p.getBool("sd", S.sdEnable);
   S.calEnable = p.getBool("cal", S.calEnable);
   S.recOnUsb = p.getBool("recusb", S.recOnUsb);
@@ -129,14 +129,13 @@ bool settingsSet(const char* k, const char* v, bool* restart) {
                                       if (*v && !parseWsUrl(v, h, sizeof(h), &po, pa, sizeof(pa), &ssl)) return false;
                                       copyStr(S.wsUrl, sizeof(S.wsUrl), v); }
   else if (!strcmp(k, "ws_token"))  { copyStr(S.wsToken, sizeof(S.wsToken), v); }
-  else if (!strcmp(k, "ble")) {                // 0 aus, 1 automatisch, 2 immer (alte Seiten schicken 1/0 bzw. true/false)
+  else if (!strcmp(k, "ble")) {                // 0 aus, 2 an. Ältere Seiten schicken 1 ("automatisch") -> aus
     long m;
-    if (!strcasecmp(v, "immer")) m = 2;
-    else if (!strcasecmp(v, "auto") || !strcasecmp(v, "automatisch")) m = 1;
-    else if (!strcasecmp(v, "true") || !strcasecmp(v, "on") || !strcasecmp(v, "ja")) m = 1;
-    else if (!strcasecmp(v, "false") || !strcasecmp(v, "off") || !strcasecmp(v, "nein") || !strcasecmp(v, "aus")) m = 0;
+    if (!strcasecmp(v, "an") || !strcasecmp(v, "immer") || !strcasecmp(v, "true") || !strcasecmp(v, "on") || !strcasecmp(v, "ja")) m = 2;
+    else if (!strcasecmp(v, "aus") || !strcasecmp(v, "false") || !strcasecmp(v, "off") || !strcasecmp(v, "nein") ||
+             !strcasecmp(v, "auto") || !strcasecmp(v, "automatisch")) m = 0;
     else if (!toInt(v, 0, 2, &m)) return false;
-    S.bleMode = (uint8_t)m;
+    S.bleMode = m == 2 ? 2 : 0;
     rs = bleWanted(S.bleMode) != (G.bleState == 1);   // nur das braucht einen Neustart – und nur, wenn sich etwas ändert
   }
   else if (!strcmp(k, "sd"))        { S.sdEnable = toBool(v); }
@@ -226,5 +225,5 @@ bool parseWsUrl(const char* url, char* host, size_t hostLen, uint16_t* port, cha
   strcpy(path, pth);
   return true;
 }
-bool bleWanted(uint8_t mode) { return BLE_ENABLE && (mode == 2 || (mode == 1 && !wifiConfigured())); }
+bool bleWanted(uint8_t mode) { return BLE_ENABLE && mode == 2; }
 
