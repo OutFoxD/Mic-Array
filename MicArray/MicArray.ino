@@ -185,6 +185,7 @@ static void shutdownAndSleep(const char* why) {
   imuClearLatch();
   delay(20);
   if (tap && digitalRead(PIN_IMU_INT) == HIGH) imuClearLatch();
+  healthCleanSleep(millis());                    // sauber beendet: seltene Abstürze nicht über Sitzungen sammeln
   Serial.flush();
   Serial0.flush();
   powerDeepSleep(tap, touchCanWake());

@@ -894,6 +894,24 @@ def einstellungen_web_und_usb_gleichzeitig():
     b = d.boot("", cmds="1000:@settings")
     check(b.replies["settings"][0]["name"] == "Web" and b.replies["settings"][0]["tz"] == "CET-1", "nach Neustart nicht gespeichert", b)
 
+@scenario
+def absturzzaehler_nach_sauberem_schlafen_zurueck():
+    # Seltene Abstürze in vielen kurzen Sitzungen: ein sauberes Schlafen nach ≥ 2 min setzt den Zähler zurück –
+    # sonst ergäben drei Abstürze an verschiedenen Tagen den Sicherheitsmodus. Kürzer als 2 min: zählt weiter.
+    d = Dev(nvs={"cfg/idle": "0"})
+    for i in range(2):
+        b = d.boot("i2s_crash_at:1500"); check(b.kind == "crash", f"Absturz {i+1} fehlt", b)
+    b = d.boot("", run_ms=60000, cmds="1500:@diag|50000:@cmd sleep")       # 50 s: zu kurz
+    check(b.kind == "sleep" and b.diag()["guard"]["crashes"] == 2, f"Zähler: {b.diag()['guard']}", b)
+    b = d.boot("", cmds="1500:@diag", wake="tap")
+    check(b.diag()["guard"]["crashes"] == 2, f"kurze Sitzung hat den Zähler zurückgesetzt: {b.diag()['guard']}", b)
+    b = d.boot("", run_ms=135000, cmds="130000:@cmd sleep")                  # > 2 min, dann sauber schlafen
+    check(b.kind == "sleep", "schläft nicht", b)
+    b = d.boot("i2s_crash_at:1500", wake="tap"); check(b.kind == "crash", "Absturz 3 fehlt", b)
+    b = d.boot("", cmds=DIAG)
+    g = b.diag()["guard"]
+    check(not g["safe"] and g["crashes"] == 1, f"nach sauberem Schlafen trotzdem Sicherheitsmodus / Zähler: {g}", b)
+
 for f in SCEN:
     if ONLY and not any(o in f.__name__ for o in ONLY.split(",")): continue   # mehrere mit Komma
     try:
